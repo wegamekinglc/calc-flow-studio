@@ -1,7 +1,7 @@
 # Calc Flow Studio
 
 `calc-flow-studio` packages the local FastAPI service and built React client for
-Calc Flow. It requires `calc-flow-python>=2026.11.29,<2027` and serves
+Calc Flow. It requires `calc-flow-python>=2026.12.1,<2027` and serves
 the batch-preview and continuous-job APIs under `/api/v3`.
 
 Studio is built as a separate wheel and is not published to PyPI. Follow the
@@ -22,7 +22,22 @@ See the local [Studio guide](../../docs/studio-guide.md) for execution and
 configuration, and [installation instructions](../../README.md#requirements)
 for upgrading the core dependency or installing a source-built wheel.
 
-Batch execution uses saved input data and the project's bounded preview options:
+`GET /api/v3/examples/strategy-market-value?mode=batch` returns a fresh editable
+project backed by a packaged Parquet opening-position snapshot and two Parquet
+event histories for quotes and trade flows. Use `mode=stream` for a paced replay
+with Parquet output. Each job gets a fresh checkpoint and output directory.
+To run a draft without saving it, send it as `project` alongside `project_id`
+to the preview or job endpoint. Save projects through `POST /api/v3/projects`.
+
+`GET /api/v3/examples/strategy-market-value/python` returns the editable Python
+source. `POST /api/v3/python/compile` takes `source` and `project`, runs
+`calculate(inputs)` in a local Python worker, and returns the generated project
+with input schemas from the project and an automatic graph layout. Existing
+drafts using `build(project)` remain supported.
+`POST /api/v3/python/check` and `POST /api/v3/sql/check` accept `source` and
+return syntax diagnostics without executing the submitted code.
+
+Batch execution uses the project's input data and bounded preview options.
 
 | Method   | Path                         | Behavior                         |
 |----------|------------------------------|----------------------------------|
@@ -33,7 +48,9 @@ Batch execution uses saved input data and the project's bounded preview options:
 Preview states include `pending`, `running`, `completed`, `failed`, `cancelled`,
 and `timed_out`. Completed responses contain output schemas, rows, truncation
 flags, and execution diagnostics. Stream jobs use `/api/v3/jobs` and persist
-their output through configured sinks. Interactive API documentation is served
-at `/docs`; the old v2 run endpoints remain removed.
+their output through configured sinks. `GET /api/v3/jobs/{job_id}/outputs`
+returns bounded previews of committed Parquet file sink rows, keyed by output
+binding. Interactive API documentation is served at `/docs`; the old v2 run
+endpoints remain removed.
 
 Calc Flow Studio is licensed under Apache-2.0.

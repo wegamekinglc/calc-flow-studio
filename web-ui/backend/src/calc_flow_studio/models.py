@@ -377,14 +377,6 @@ class RunRequest(StrictModel):
     options: RunOptions | None = None
 
 
-class JobCreateRequest(StrictModel):
-    project_id: str = Field(min_length=1, max_length=120)
-
-
-class PreviewCreateRequest(StrictModel):
-    project_id: str = Field(min_length=1, max_length=120)
-
-
 _PROJECT_VALIDATION_ERRORS = (
     ValidationError,
     getattr(calc_flow, "ProjectValidationError", ValidationError),
@@ -401,6 +393,18 @@ class ProjectCreateRequest(RootModel[object]):
                 for entry in error.errors(include_url=False)
             ]
             raise RequestValidationError(errors, body=self.root) from error
+
+
+class ProjectDraftRequest(StrictModel):
+    project: ProjectCreateRequest | None = None
+
+
+class JobCreateRequest(ProjectDraftRequest):
+    project_id: str = Field(min_length=1, max_length=120)
+
+
+class PreviewCreateRequest(ProjectDraftRequest):
+    project_id: str = Field(min_length=1, max_length=120)
 
 
 class ProjectDocument(RootModel[dict[str, object]]):
@@ -544,6 +548,10 @@ class TableOutputPreview(StrictModel):
     @classmethod
     def copy_metadata(cls, value: object) -> JSONValue:
         return _copy_json_value(value)
+
+
+class JobOutputsResponse(StrictModel):
+    outputs: dict[str, TableOutputPreview]
 
 
 class ArrayOutputPreview(StrictModel):

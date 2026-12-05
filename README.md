@@ -18,7 +18,7 @@ editing, validating, previewing, and running Calc Flow projects locally.
 
 - Python 3.13 or newer and uv.
 - Node.js 20.19+ (20.x), 22.13+ (22.x), or 24+, with npm. CI uses 20.20.0.
-- `calc-flow-python>=2026.11.29,<2027`.
+- `calc-flow-python>=2026.12.1,<2027`.
 
 Install the published core and the editable Studio package with:
 
@@ -26,7 +26,7 @@ Install the published core and the editable Studio package with:
 uv sync --package calc-flow-studio --extra dev
 ```
 
-CI runs the full backend and browser suites with the published `2026.11.29`
+CI runs the full backend and browser suites with the published `2026.12.1`
 core wheel.
 
 To test a source build, run this command from the Calc Flow core checkout:
@@ -102,6 +102,8 @@ The packaged Studio wheel includes those frontend assets.
 preview**. **Stream** projects use **Start job** and read their configured
 connector sources. The [Studio guide](docs/studio-guide.md) includes a complete
 file-stream example and troubleshooting for graph names and input paths.
+Use **Load example** to run a [Parquet strategy market value example](docs/studio-guide.md#run-the-strategy-market-value-example)
+with ASOF Join in SQL batch or streaming mode.
 
 See [web-ui/README.md](web-ui/README.md) for the development workflow and
 [web-ui/backend/README.md](web-ui/backend/README.md) for the package contract.
@@ -126,7 +128,7 @@ project schema and OpenAPI project components follow the installed core.
 `npm run sync:api` and `npm run build:wheel` generate the checked-in project
 schema, OpenAPI, and TypeScript snapshots in an isolated Python 3.13 environment
 using the [pinned API dependencies](web-ui/api-schema-constraints.txt),
-including the `2026.11.29` core wheel.
+including the `2026.12.1` core wheel.
 Use `npm ci` to install the generator from the npm lockfile. CI checks the
 snapshots against this toolchain.
 

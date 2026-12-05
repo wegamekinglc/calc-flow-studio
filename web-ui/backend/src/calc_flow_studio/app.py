@@ -20,13 +20,16 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import Receive, Scope, Send
 
+from calc_flow_studio.code_diagnostics import register_sql_diagnostics_route
 from calc_flow_studio.openapi import project_openapi
+from calc_flow_studio.python_authoring import register_python_authoring_routes
 from calc_flow_studio.routes import (
     API_PREFIX,
     ProjectStoreProtocol,
     RunManagerProtocol,
     RuntimeProtocol,
     register_capability_routes,
+    register_example_routes,
     register_job_routes,
     register_preview_routes,
     register_project_routes,
@@ -133,6 +136,7 @@ def create_app(
     *,
     project_directory: str | Path = ".calc-flow-projects",
     checkpoint_directory: str | Path = ".calc-flow-checkpoints",
+    example_output_directory: str | Path = ".calc-flow-output",
     project_store: ProjectStoreProtocol | None = None,
     runtime: RuntimeProtocol | None = None,
     run_manager: RunManagerProtocol | None = None,
@@ -205,6 +209,11 @@ def create_app(
         )
 
     register_capability_routes(app, selected_runtime, selected_run_manager)
+    register_sql_diagnostics_route(
+        app, selected_runtime if isinstance(selected_runtime, Runtime) else Runtime()
+    )
+    register_python_authoring_routes(app)
+    register_example_routes(app, Path(example_output_directory))
     register_project_routes(app, projects, selected_runtime)
     register_preview_routes(app, projects, selected_run_manager, selected_runtime)
     register_job_routes(app, projects, selected_run_manager, selected_runtime)

@@ -38,6 +38,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v3/examples/strategy-market-value": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Load Strategy Market Value Example */
+        get: operations["load_strategy_market_value_example_api_v3_examples_strategy_market_value_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v3/examples/strategy-market-value/python": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Load Strategy Market Value Python */
+        get: operations["load_strategy_market_value_python_api_v3_examples_strategy_market_value_python_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v3/jobs": {
         parameters: {
             query?: never;
@@ -116,6 +150,23 @@ export interface paths {
         };
         /** Get Job Events */
         get: operations["get_job_events_api_v3_jobs__job_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v3/jobs/{job_id}/outputs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Job Outputs */
+        get: operations["get_job_outputs_api_v3_jobs__job_id__outputs_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -264,6 +315,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v3/python/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check Python */
+        post: operations["check_python_api_v3_python_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v3/python/compile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Compile Python */
+        post: operations["compile_python_api_v3_python_compile_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v3/resource-limits": {
         parameters: {
             query?: never;
@@ -292,6 +377,23 @@ export interface paths {
         get: operations["get_project_schema_api_v3_schema_project_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v3/sql/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check Sql */
+        post: operations["check_sql_api_v3_sql_check_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -398,6 +500,28 @@ export interface components {
         };
         /** @enum {string} */
         CheckpointSupportValue: "stateless" | "checkpointed_stateful" | "unproven";
+        /** CodeCheckRequest */
+        CodeCheckRequest: {
+            /** Source */
+            source: string;
+        };
+        /** CodeDiagnostic */
+        CodeDiagnostic: {
+            /** Column */
+            column?: number | null;
+            /** Line */
+            line?: number | null;
+            /** Message */
+            message: string;
+        };
+        /** CodeDiagnostics */
+        CodeDiagnostics: {
+            /**
+             * Diagnostics
+             * @default []
+             */
+            diagnostics: components["schemas"]["CodeDiagnostic"][];
+        };
         /** CompletedJobResponse */
         CompletedJobResponse: {
             /**
@@ -737,8 +861,16 @@ export interface components {
         } | null;
         /** JobCreateRequest */
         JobCreateRequest: {
+            project?: components["schemas"]["ProjectCreateRequest"] | null;
             /** Project Id */
             project_id: string;
+        };
+        /** JobOutputsResponse */
+        JobOutputsResponse: {
+            /** Outputs */
+            outputs: {
+                [key: string]: components["schemas"]["TableOutputPreview"];
+            };
         };
         /**
          * JobResponse
@@ -910,6 +1042,7 @@ export interface components {
         };
         /** PreviewCreateRequest */
         PreviewCreateRequest: {
+            project?: components["schemas"]["ProjectCreateRequest"] | null;
             /** Project Id */
             project_id: string;
         };
@@ -4584,6 +4717,10 @@ export interface components {
                 };
             };
         };
+        /** ProjectDraftRequest */
+        ProjectDraftRequest: {
+            project?: components["schemas"]["ProjectCreateRequest"] | null;
+        };
         /**
          * ProjectInvalidResponse
          * @description The 422 body for join validation routes.
@@ -4693,6 +4830,17 @@ export interface components {
             name: string;
             /** Required */
             required: boolean;
+        };
+        /** PythonCompileRequest */
+        PythonCompileRequest: {
+            project: components["schemas"]["ProjectCreateRequest"];
+            /** Source */
+            source: string;
+        };
+        /** PythonExampleSource */
+        PythonExampleSource: {
+            /** Source */
+            source: string;
         };
         /**
          * RequestError
@@ -5174,6 +5322,57 @@ export interface operations {
             };
         };
     };
+    load_strategy_market_value_example_api_v3_examples_strategy_market_value_get: {
+        parameters: {
+            query: {
+                mode: "batch" | "stream";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDocument"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    load_strategy_market_value_python_api_v3_examples_strategy_market_value_python_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PythonExampleSource"];
+                };
+            };
+        };
+    };
     list_jobs_api_v3_jobs_get: {
         parameters: {
             query?: never;
@@ -5340,6 +5539,37 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": components["schemas"]["RunEvent"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_job_outputs_api_v3_jobs__job_id__outputs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOutputsResponse"];
                 };
             };
             /** @description Validation Error */
@@ -5701,7 +5931,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ProjectDraftRequest"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -5720,6 +5954,79 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    check_python_api_v3_python_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CodeCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodeDiagnostics"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    compile_python_api_v3_python_compile_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PythonCompileRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDocument"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Python build timed out */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -5761,6 +6068,39 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    check_sql_api_v3_sql_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CodeCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodeDiagnostics"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

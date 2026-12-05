@@ -166,6 +166,8 @@ jobs:
 
           import calc_flow
           import calc_flow_studio
+          from calc_flow_studio.market_value_example import market_value_example
+          from calc_flow_studio.market_value_python import market_value_python_source
           from packaging.requirements import Requirement
 
           with TemporaryDirectory() as directory:
@@ -174,11 +176,22 @@ jobs:
                   project_directory=root / "projects",
                   checkpoint_directory=root / "checkpoints",
               )
-              paths = [route.path for route in app.routes]
-              assert {"/api/v3/catalog", "/api/v3/projects", "/api/v3/previews",
-                      "/api/v3/jobs"} <= app.openapi()["paths"].keys()
-          assert "/" in paths
-          assert "/assets" in paths
+              routes = {route.path: route for route in app.routes if hasattr(route, "path")}
+              assert {
+                  "/api/v3/catalog", "/api/v3/projects", "/api/v3/previews",
+                  "/api/v3/jobs", "/api/v3/examples/strategy-market-value",
+                  "/api/v3/examples/strategy-market-value/python",
+                  "/api/v3/python/check", "/api/v3/python/compile", "/api/v3/sql/check",
+              } <= app.openapi()["paths"].keys()
+              compile(market_value_python_source(), "market_value.py", "exec")
+              for mode in ("batch", "stream"):
+                  example = market_value_example(mode, root / "output")
+                  report = calc_flow.Runtime().validation_report(example.canonical_json())
+                  assert report["valid"], report
+                  for source in example.root["sources"]:
+                      assert list(Path(source["options"]["path"]).glob("*.parquet"))
+          assert "/" in routes
+          assert "/assets" in routes
           assert not hasattr(calc_flow, "web")
           with Path("web-ui/backend/pyproject.toml").open("rb") as stream:
               project = tomllib.load(stream)["project"]
@@ -193,7 +206,7 @@ jobs:
           assert not any("uvicorn" in item.lower() for item in core_requirements)
           assert expected_core in [Requirement(item) for item in studio_requirements]
           assert version("calc-flow-python") in expected_core.specifier
-          index = next(route for route in app.routes if route.path == "/").endpoint()
+          index = routes["/"].endpoint()
           assert Path(index.path).is_file()
           PY
       - name: Upload release artifacts

@@ -9,11 +9,14 @@ describe('ProjectActions', () => {
     const onDelete = vi.fn();
     const onExport = vi.fn();
     const onImport = vi.fn();
+    const onLoadExample = vi.fn();
     render(
       <ProjectActions
         persisted
         busy={false}
+        examplesReady
         onNew={onNew}
+        onLoadExample={onLoadExample}
         onDelete={onDelete}
         onExport={onExport}
         onImport={onImport}
@@ -21,6 +24,12 @@ describe('ProjectActions', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Load example' }));
+    expect(screen.getByRole('dialog', { name: 'Load example' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog', { name: 'Load example' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Load example' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Strategy market value · Streaming' }));
     fireEvent.click(screen.getByRole('button', { name: 'Export JSON' }));
     fireEvent.click(screen.getByRole('button', { name: 'Export YAML' }));
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
@@ -32,6 +41,7 @@ describe('ProjectActions', () => {
     });
 
     expect(onNew).toHaveBeenCalledOnce();
+    expect(onLoadExample).toHaveBeenCalledExactlyOnceWith('stream');
     expect(onExport).toHaveBeenNthCalledWith(1, 'json');
     expect(onExport).toHaveBeenNthCalledWith(2, 'yaml');
     expect(onDelete).toHaveBeenCalledOnce();
@@ -43,7 +53,9 @@ describe('ProjectActions', () => {
       <ProjectActions
         persisted={false}
         busy={false}
+        examplesReady={false}
         onNew={vi.fn()}
+        onLoadExample={vi.fn()}
         onDelete={vi.fn()}
         onExport={vi.fn()}
         onImport={vi.fn()}
@@ -53,6 +65,7 @@ describe('ProjectActions', () => {
     expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Export JSON' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Export YAML' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Load example' })).toBeDisabled();
   });
 
   it('replaces the file input after importing without mutating the event target', () => {
@@ -61,7 +74,9 @@ describe('ProjectActions', () => {
       <ProjectActions
         persisted
         busy={false}
+        examplesReady
         onNew={vi.fn()}
+        onLoadExample={vi.fn()}
         onDelete={vi.fn()}
         onExport={vi.fn()}
         onImport={onImport}

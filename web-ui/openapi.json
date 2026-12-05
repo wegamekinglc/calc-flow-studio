@@ -212,6 +212,72 @@
         ],
         "type": "string"
       },
+      "CodeCheckRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "maxLength": 65536,
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "title": "CodeCheckRequest",
+        "type": "object"
+      },
+      "CodeDiagnostic": {
+        "additionalProperties": false,
+        "properties": {
+          "column": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Column"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "CodeDiagnostic",
+        "type": "object"
+      },
+      "CodeDiagnostics": {
+        "additionalProperties": false,
+        "properties": {
+          "diagnostics": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CodeDiagnostic"
+            },
+            "title": "Diagnostics",
+            "type": "array"
+          }
+        },
+        "title": "CodeDiagnostics",
+        "type": "object"
+      },
       "CompletedJobResponse": {
         "additionalProperties": false,
         "properties": {
@@ -1043,6 +1109,16 @@
       "JobCreateRequest": {
         "additionalProperties": false,
         "properties": {
+          "project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectCreateRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "project_id": {
             "maxLength": 120,
             "minLength": 1,
@@ -1054,6 +1130,23 @@
           "project_id"
         ],
         "title": "JobCreateRequest",
+        "type": "object"
+      },
+      "JobOutputsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "outputs": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TableOutputPreview"
+            },
+            "title": "Outputs",
+            "type": "object"
+          }
+        },
+        "required": [
+          "outputs"
+        ],
+        "title": "JobOutputsResponse",
         "type": "object"
       },
       "JobResponse": {
@@ -1504,6 +1597,16 @@
       "PreviewCreateRequest": {
         "additionalProperties": false,
         "properties": {
+          "project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectCreateRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "project_id": {
             "maxLength": 120,
             "minLength": 1,
@@ -10794,6 +10897,23 @@
         "title": "Calc Flow Project V3",
         "type": "object"
       },
+      "ProjectDraftRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectCreateRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "ProjectDraftRequest",
+        "type": "object"
+      },
       "ProjectInvalidResponse": {
         "additionalProperties": false,
         "description": "The 422 body for join validation routes.\n\nThe detail is either the structured invalid `ValidationReport` envelope\n(malformed stream Join input and semantic project issues) or the standard\nrequest-validation error list.",
@@ -11085,6 +11205,39 @@
           "required"
         ],
         "title": "ProviderPortResponse",
+        "type": "object"
+      },
+      "PythonCompileRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "$ref": "#/components/schemas/ProjectCreateRequest"
+          },
+          "source": {
+            "maxLength": 65536,
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "project"
+        ],
+        "title": "PythonCompileRequest",
+        "type": "object"
+      },
+      "PythonExampleSource": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "title": "PythonExampleSource",
         "type": "object"
       },
       "RequestError": {
@@ -12323,6 +12476,67 @@
         "summary": "Get Catalog"
       }
     },
+    "/api/v3/examples/strategy-market-value": {
+      "get": {
+        "operationId": "load_strategy_market_value_example_api_v3_examples_strategy_market_value_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "mode",
+            "required": true,
+            "schema": {
+              "enum": [
+                "batch",
+                "stream"
+              ],
+              "title": "Mode",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDocument"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Load Strategy Market Value Example"
+      }
+    },
+    "/api/v3/examples/strategy-market-value/python": {
+      "get": {
+        "operationId": "load_strategy_market_value_python_api_v3_examples_strategy_market_value_python_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PythonExampleSource"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Load Strategy Market Value Python"
+      }
+    },
     "/api/v3/jobs": {
       "get": {
         "operationId": "list_jobs_api_v3_jobs_get",
@@ -12552,6 +12766,45 @@
           }
         },
         "summary": "Get Job Events"
+      }
+    },
+    "/api/v3/jobs/{job_id}/outputs": {
+      "get": {
+        "operationId": "get_job_outputs_api_v3_jobs__job_id__outputs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOutputsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Job Outputs"
       }
     },
     "/api/v3/jobs/{job_id}/shutdown": {
@@ -12993,6 +13246,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ProjectDraftRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Request"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -13016,6 +13286,85 @@
           }
         },
         "summary": "Validate Stored Project"
+      }
+    },
+    "/api/v3/python/check": {
+      "post": {
+        "operationId": "check_python_api_v3_python_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodeCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodeDiagnostics"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Python"
+      }
+    },
+    "/api/v3/python/compile": {
+      "post": {
+        "operationId": "compile_python_api_v3_python_compile_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PythonCompileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDocument"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "504": {
+            "description": "Python build timed out"
+          }
+        },
+        "summary": "Compile Python"
       }
     },
     "/api/v3/resource-limits": {
@@ -13054,6 +13403,44 @@
           }
         },
         "summary": "Get Project Schema"
+      }
+    },
+    "/api/v3/sql/check": {
+      "post": {
+        "operationId": "check_sql_api_v3_sql_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodeCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodeDiagnostics"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Sql"
       }
     }
   }

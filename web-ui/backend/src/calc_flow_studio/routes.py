@@ -10,8 +10,9 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator
+from pathlib import Path
 from time import monotonic
-from typing import Protocol
+from typing import Literal, Protocol
 from urllib.parse import quote
 
 from calc_flow import CalcFlowError, ProjectDocument, project_json_schema
@@ -27,18 +28,24 @@ from pydantic import TypeAdapter, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from calc_flow_studio.late_output import project_late_issues
+from calc_flow_studio.market_value_example import market_value_example
+from calc_flow_studio.market_value_python import market_value_python_source
 from calc_flow_studio.models import (
     CapabilitiesResponse,
     JobCreateRequest,
+    JobOutputsResponse,
     JobResponse,
     PreviewCreateRequest,
     ProjectCreateRequest,
+    ProjectDraftRequest,
     ProjectSummary,
     ResourceLimits,
     RunEvent,
     RunRequest,
     RunResponse,
     RunStatus,
+    StrictModel,
+    TableOutputPreview,
     ValidationReport,
 )
 from calc_flow_studio.models import ProjectDocument as ProjectDocumentResponse
@@ -105,6 +112,8 @@ class RunManagerProtocol(Protocol):
     def submit_job(self, project: ProjectDocument) -> JobResponse: ...
 
     def get_job(self, job_id: str) -> JobResponse: ...
+
+    def get_job_outputs(self, job_id: str) -> dict[str, TableOutputPreview]: ...
 
     def wait_for_events(
         self, run_id: str, *, after_sequence: int, timeout: float
@@ -239,16 +248,53 @@ def _require_valid(report: ValidationReport) -> None:
     )
 
 
+class PythonExampleSource(StrictModel):
+    source: str
+
+
+def register_example_routes(app: FastAPI, output_directory: Path) -> None:
+    @app.get(
+        f"{API_PREFIX}/examples/strategy-market-value",
+        response_model=ProjectDocumentResponse,
+    )
+    def load_strategy_market_value_example(
+        mode: Literal["batch", "stream"], response: Response
+    ) -> ProjectDocumentResponse:
+        response.headers["Cache-Control"] = "no-store"
+        return ProjectDocumentResponse.from_project(
+            market_value_example(mode, output_directory)
+        )
+
+    @app.get(f"{API_PREFIX}/examples/strategy-market-value/python")
+    def load_strategy_market_value_python() -> PythonExampleSource:
+        return PythonExampleSource(source=market_value_python_source())
+
+
+async def _execution_project(
+    projects: ProjectStoreProtocol,
+    project_id: str,
+    draft: ProjectCreateRequest | None = None,
+) -> ProjectDocument:
+    if draft is not None:
+        project = draft.to_project()
+        if project.root["id"] != project_id:
+            raise http_error(
+                status.HTTP_409_CONFLICT, "project ID does not match the draft"
+            )
+        return project
+    try:
+        return await projects.get(project_id)
+    except (CalcFlowError, KeyError) as error:
+        raise native_error(error, operation="get") from error
+
+
 def register_project_routes(
     app: FastAPI, projects: ProjectStoreProtocol, runtime: RuntimeProtocol
 ) -> None:
     """Attach the project CRUD, import/export, and validation routes."""
 
     async def stored_project(project_id: str) -> ProjectDocument:
-        try:
-            return await projects.get(project_id)
-        except (CalcFlowError, KeyError) as error:
-            raise native_error(error, operation="get") from error
+        return await _execution_project(projects, project_id)
 
     async def validate_for_storage(project: ProjectDocument) -> None:
         report = await _runtime_validation_report(project, runtime)
@@ -368,8 +414,12 @@ def register_project_routes(
         f"{API_PREFIX}/projects/{{project_id}}/validate",
         response_model=ValidationReport,
     )
-    async def validate_stored_project(project_id: str) -> ValidationReport:
-        project = await stored_project(project_id)
+    async def validate_stored_project(
+        project_id: str, request: ProjectDraftRequest | None = None
+    ) -> ValidationReport:
+        project = await _execution_project(
+            projects, project_id, request.project if request else None
+        )
         return await _runtime_validation_report(project, runtime)
 
 
@@ -379,7 +429,7 @@ def register_preview_routes(
     run_manager: RunManagerProtocol,
     runtime: RuntimeProtocol,
 ) -> None:
-    """Run saved batch inputs through the bounded preview worker lifecycle."""
+    """Run batch inputs through the bounded preview worker lifecycle."""
 
     @app.post(
         f"{API_PREFIX}/previews",
@@ -388,10 +438,9 @@ def register_preview_routes(
         responses=PROJECT_INVALID_422,
     )
     async def create_preview(request: PreviewCreateRequest) -> RunResponse:
-        try:
-            project = await projects.get(request.project_id)
-        except (CalcFlowError, KeyError) as error:
-            raise native_error(error, operation="get") from error
+        project = await _execution_project(
+            projects, request.project_id, request.project
+        )
         if project.root["runtime"]["mode"] != "batch":
             raise http_error(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -432,12 +481,6 @@ def register_job_routes(
 ) -> None:
     """Attach the continuous-job lifecycle and event-stream routes."""
 
-    async def stored_project(project_id: str) -> ProjectDocument:
-        try:
-            return await projects.get(project_id)
-        except (CalcFlowError, KeyError) as error:
-            raise native_error(error, operation="get") from error
-
     @app.post(
         f"{API_PREFIX}/jobs",
         response_model=JobResponse,
@@ -445,7 +488,9 @@ def register_job_routes(
         responses=PROJECT_INVALID_422,
     )
     async def create_job(request: JobCreateRequest) -> JobResponse:
-        project = await stored_project(request.project_id)
+        project = await _execution_project(
+            projects, request.project_id, request.project
+        )
         _require_valid(await _runtime_validation_report(project, runtime))
         issues = await run_in_threadpool(stream_start_issues, project.root)
         if issues:
@@ -472,6 +517,15 @@ def register_job_routes(
             return await run_in_threadpool(run_manager.get_job, job_id)
         except KeyError as error:
             raise http_error(status.HTTP_404_NOT_FOUND, str(error)) from error
+
+    @app.get(f"{API_PREFIX}/jobs/{{job_id}}/outputs", response_model=JobOutputsResponse)
+    async def get_job_outputs(job_id: str, response: Response) -> JobOutputsResponse:
+        try:
+            outputs = await run_in_threadpool(run_manager.get_job_outputs, job_id)
+        except KeyError as error:
+            raise http_error(status.HTTP_404_NOT_FOUND, str(error)) from error
+        response.headers["Cache-Control"] = "no-store"
+        return JobOutputsResponse(outputs=outputs)
 
     @app.post(
         f"{API_PREFIX}/jobs/{{job_id}}/checkpoint",

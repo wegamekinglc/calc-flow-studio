@@ -1,8 +1,9 @@
+import { EditorView } from '@codemirror/view';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import App, { ARROW_TYPES, connectProject, flowNodeData } from './App';
-import { at, blankProject } from './types';
+import { at, blankProject, type JobResponse, type ProjectDocument } from './types';
 
 const response = (body: unknown, status = 200) =>
   Promise.resolve(
@@ -19,6 +20,21 @@ const withSession = (requestMock: ReturnType<typeof vi.fn>) => {
       ? response({ token: 'launch-token' })
       : request(input, init));
 };
+
+class FakeEventSource extends EventTarget {
+  static readonly instances: FakeEventSource[] = [];
+
+  readonly close = vi.fn();
+
+  constructor(readonly url: string) {
+    super();
+    FakeEventSource.instances.push(this);
+  }
+
+  emit(type: string) {
+    this.dispatchEvent(new Event(type));
+  }
+}
 
 const catalog = [
   {
@@ -105,6 +121,8 @@ const commitDataSourceText = (sourceLabel: string, dataText: string) => {
 afterEach(() => {
   vi.unstubAllGlobals();
   localStorage.clear();
+  sessionStorage.clear();
+  FakeEventSource.instances.length = 0;
 });
 
 describe('Calc Flow Studio', () => {
@@ -166,6 +184,132 @@ describe('Calc Flow Studio', () => {
     expect(signals.every((signal) => signal?.aborted)).toBe(true);
   });
 
+  it('switches market-value engines while preserving the editable Python draft', async () => {
+    const savedProject = { ...blankProject(), id: 'saved', name: 'Saved flow' };
+    const sqlExample = {
+      ...blankProject(),
+      id: `market_value_${'a'.repeat(32)}`,
+      name: 'Strategy market value (SQL)',
+      data_sources: [{ id: 'market_quotes', input: 'input', format: 'arrow_ipc', data: 'YXJyb3c=' }],
+    };
+    const streamExample: ProjectDocument = {
+      ...sqlExample,
+      id: `market_value_${'b'.repeat(32)}`,
+      name: 'Strategy market value (Streaming)',
+      runtime: {
+        mode: 'stream',
+        options: { checkpoint_interval_ms: 30_000, max_batch_rows: 10_000, max_batch_bytes: 64 * 1024 * 1024 },
+      },
+      data_sources: [],
+    };
+    const starterCode = 'def calculate(inputs):\n    return {"output": output(inputs["input"])}\n';
+    const editedCode = `# Keep this change across engines\n${starterCode}`;
+    let finishStreaming!: (result: Response) => void;
+    const streamingResponse = new Promise<Response>((resolve) => { finishStreaming = resolve; });
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      if (path === '/api/v3/catalog') return response(catalog);
+      if (path === '/api/v3/capabilities') return response(capabilities);
+      if (path === '/api/v3/projects' && !init?.method) return response([{
+        id: savedProject.id,
+        name: savedProject.name,
+        description: savedProject.description,
+        node_count: savedProject.graph.nodes.length,
+      }]);
+      if (path === '/api/v3/projects/saved') return response(savedProject);
+      if (path === '/api/v3/examples/strategy-market-value?mode=batch') return response(sqlExample);
+      if (path === '/api/v3/examples/strategy-market-value?mode=stream') return streamingResponse;
+      if (path === '/api/v3/examples/strategy-market-value/python') return response({ source: starterCode });
+      if (path === '/api/v3/python/check') return response({ diagnostics: [] });
+      if (path === '/api/v3/python/compile') return response(JSON.parse(String(init?.body)).project);
+      if (path === '/api/v3/jobs') return response([]);
+      if (path === '/api/v3/projects' && init?.method === 'POST') {
+        return response(JSON.parse(String(init.body)), 201);
+      }
+      if (path === `/api/v3/projects/${streamExample.id}` && init?.method === 'PUT') {
+        return response(JSON.parse(String(init.body)));
+      }
+      if (path === `/api/v3/projects/${streamExample.id}/validate`) {
+        return response({ kind: 'valid', valid: true, issues: [], fingerprint: 'example' });
+      }
+      throw new Error(`Unexpected request ${path}`);
+    });
+    vi.stubGlobal('fetch', withSession(fetchMock));
+    render(<App />);
+
+    const picker = screen.getByRole('button', { name: 'Load example' });
+    const name = screen.getByLabelText('Project name');
+    const batchMode = screen.getByRole('button', { name: 'Batch' });
+    const streamMode = screen.getByRole('button', { name: 'Stream' });
+    const exampleRequests = () => fetchMock.mock.calls.filter(([path]) => String(path).includes('?mode='));
+    await waitFor(() => expect(picker).toBeEnabled());
+    expect(name).toHaveValue('Saved flow');
+
+    fireEvent.click(picker);
+    fireEvent.click(screen.getByRole('button', { name: 'Strategy market value · SQL (batch)' }));
+    await waitFor(() => expect(name).toHaveValue(sqlExample.name));
+    expect(screen.getByLabelText('Source ID 1')).toHaveValue('market_quotes');
+    expect(screen.getByRole('button', { name: 'Run batch' })).toBeEnabled();
+    expect(screen.getByText('Switching modes opens a fresh copy of this example.')).toBeInTheDocument();
+
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'SQL' }), { key: 'ArrowRight' });
+    const editor = await screen.findByLabelText('Python project code');
+    const editorView = EditorView.findFromDOM(editor);
+    if (!editorView) throw new Error('Python project editor missing');
+    expect(editorView.state.doc.toString()).toBe(starterCode);
+    act(() => editorView.dispatch({
+      changes: { from: 0, to: editorView.state.doc.length, insert: editedCode },
+    }));
+    expect(screen.getByRole('button', { name: 'Build & run batch' })).toBeEnabled();
+
+    fireEvent.click(batchMode);
+    expect(exampleRequests()).toHaveLength(1);
+    fireEvent.click(streamMode);
+    expect(streamMode).toBeDisabled();
+    fireEvent.click(streamMode);
+    expect(exampleRequests()).toHaveLength(2);
+    await act(async () => finishStreaming(await response(streamExample)));
+    await waitFor(() => expect(name).toHaveValue(streamExample.name));
+    expect(streamMode).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('tab', { name: 'Python' })).toHaveAttribute('aria-selected', 'true');
+    expect(EditorView.findFromDOM(screen.getByLabelText('Python project code'))?.state.doc.toString()).toBe(editedCode);
+    expect(screen.getByRole('button', { name: 'Build & start job' })).toBeEnabled();
+    expect(screen.queryByLabelText('Source ID 1')).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Saved flow' })).toBeInTheDocument();
+
+    const builds = () => fetchMock.mock.calls.filter(([path]) => path === '/api/v3/python/compile');
+    expect(builds()).toHaveLength(0);
+    const saves = () => fetchMock.mock.calls.filter(([path, init]) => path === '/api/v3/projects' && init?.method === 'POST');
+    const validations = () => fetchMock.mock.calls.filter(([path]) => path === `/api/v3/projects/${streamExample.id}/validate`);
+    fireEvent.change(name, { target: { value: 'Edited strategy valuation' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Build & validate' }));
+    await screen.findByText('Graph compiled successfully');
+    expect(saves()).toHaveLength(0);
+    expect(JSON.parse(String(validations()[0]?.[1]?.body))).toMatchObject({
+      project: { id: streamExample.id, name: 'Edited strategy valuation' },
+    });
+    expect(builds()).toHaveLength(1);
+    expect(JSON.parse(String(builds()[0]?.[1]?.body))).toMatchObject({
+      source: editedCode,
+      project: { id: streamExample.id, runtime: { mode: 'stream' } },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Project saved');
+    expect(builds()).toHaveLength(1);
+    expect(saves()).toHaveLength(1);
+    expect(JSON.parse(String(saves()[0]?.[1]?.body))).toMatchObject({
+      id: streamExample.id,
+      name: 'Edited strategy valuation',
+      runtime: { mode: 'stream' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Build & validate' }));
+    await screen.findByText('Graph compiled successfully');
+    expect(builds()).toHaveLength(2);
+    expect(validations()[1]?.[1]?.body).toBeUndefined();
+  });
+
   it('offers exactly the Arrow types accepted by the Rust runtime', () => {
     expect(ARROW_TYPES).toEqual([
       'bool',
@@ -183,6 +327,7 @@ describe('Calc Flow Studio', () => {
       'time64[us]',
       'timestamp[ms]',
       'timestamp[us]',
+      'timestamp[us, UTC]',
       'uint8',
       'uint16',
       'uint32',
@@ -318,7 +463,7 @@ describe('Calc Flow Studio', () => {
     fireEvent.click(screen.getByRole('button', { name: /DataFusion SQL/i }));
 
     expect(screen.getByText('sql')).toBeInTheDocument();
-    expect(screen.getByLabelText('DataFusion SQL')).toHaveValue('SELECT * FROM input');
+    expect(screen.getByLabelText('DataFusion SQL')).toHaveTextContent('SELECT * FROM input');
   });
 
   it('offers the bounded Join factory only in stream mode with explicit limits', async () => {
@@ -340,7 +485,7 @@ describe('Calc Flow Studio', () => {
     expect(screen.queryByRole('button', { name: /Snapshot SQL/i })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Stream' }));
     fireEvent.click(screen.getByRole('button', { name: /Snapshot SQL/i }));
-    expect(screen.getByLabelText('DataFusion SQL')).toHaveValue('SELECT * FROM input');
+    expect(screen.getByLabelText('DataFusion SQL')).toHaveTextContent('SELECT * FROM input');
     expect(screen.getByLabelText('Input alias 1')).toHaveValue('input');
     fireEvent.click(screen.getByRole('button', { name: /Stream Join/i }));
 
@@ -569,32 +714,6 @@ describe('Calc Flow Studio', () => {
   });
 
   it('starts a continuous job and rejects stale contract state', async () => {
-    class FakeEventSource {
-      static readonly instances: FakeEventSource[] = [];
-
-      readonly close = vi.fn();
-      private readonly listeners = new Map<string, Set<EventListener>>();
-
-      constructor(readonly url: string) {
-        FakeEventSource.instances.push(this);
-      }
-
-      addEventListener(type: string, listener: EventListener) {
-        const listeners = this.listeners.get(type) ?? new Set();
-        listeners.add(listener);
-        this.listeners.set(type, listeners);
-      }
-
-      removeEventListener(type: string, listener: EventListener) {
-        this.listeners.get(type)?.delete(listener);
-      }
-
-      emit(type: string) {
-        const event = new Event(type);
-        this.listeners.get(type)?.forEach((listener) => listener(event));
-      }
-    }
-
     const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input);
       if (path.endsWith('/catalog')) return response(catalog);
@@ -620,6 +739,8 @@ describe('Calc Flow Studio', () => {
           202,
         );
       }
+      if (path.endsWith('/jobs')) return response([]);
+      if (path.endsWith('/outputs')) return response({ outputs: {} });
       if (path.endsWith('/jobs/job_contract_error')) {
         return response({
           id: 'job_contract_error',
@@ -654,6 +775,62 @@ describe('Calc Flow Studio', () => {
     ));
     expect(container.querySelector('.status-pill')).not.toBeInTheDocument();
     expect(at(FakeEventSource.instances).close).toHaveBeenCalledOnce();
+  });
+
+  it('restores an active job and keeps cancellation available during a graceful stop request', async () => {
+    const project: ProjectDocument = {
+      ...blankProject(), id: 'active_stream', name: 'Active stream',
+      runtime: {
+        mode: 'stream',
+        options: { checkpoint_interval_ms: 30_000, max_batch_bytes: 64 * 1024 * 1024, max_batch_rows: 10_000 },
+      },
+      data_sources: [],
+    };
+    const running: JobResponse = {
+      id: 'job_active', project_id: project.id, status: 'running',
+      created_at: '2026-01-01T00:00:00Z', started_at: '2026-01-01T00:00:01Z',
+      finished_at: null, error_code: null, reason_code: null, error: null,
+    };
+    let current: JobResponse = running;
+    let finishShutdown!: (value: Response) => void;
+    const shutdown = new Promise<Response>((resolve) => { finishShutdown = resolve; });
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path.endsWith('/catalog')) return response(catalog);
+      if (path.endsWith('/capabilities')) return response(capabilities);
+      if (path.endsWith('/projects')) return response([
+        { id: project.id, name: project.name, description: '', node_count: 1 },
+      ]);
+      if (path.endsWith(`/projects/${project.id}`)) return response(project);
+      if (path.endsWith('/jobs')) return response([running]);
+      if (path.endsWith('/job_active')) return response(current);
+      if (path.endsWith('/shutdown')) return shutdown;
+      if (path.endsWith('/cancel')) return response(running);
+      if (path.endsWith('/outputs')) return response({ outputs: {} });
+      throw new Error(`Unexpected request ${path}`);
+    });
+    vi.stubGlobal('fetch', withSession(fetchMock));
+    vi.stubGlobal('EventSource', FakeEventSource);
+    render(<App />);
+
+    const cancel = await screen.findByRole('button', { name: 'Cancel job' });
+    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Graceful stop' }));
+    expect(screen.getByRole('button', { name: 'Graceful stop' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^Cancel$/ })).toBeEnabled();
+    expect(cancel).toBeEnabled();
+    fireEvent.click(cancel);
+    expect(await screen.findByText('Cancellation requested')).toBeInTheDocument();
+    const cancelling = screen.getAllByRole('button', { name: 'Cancelling…' });
+    expect(cancelling).toHaveLength(2);
+    cancelling.forEach((button) => expect(button).toBeDisabled());
+
+    current = { ...running, status: 'cancelled', finished_at: '2026-01-01T00:00:02Z' };
+    act(() => { at(FakeEventSource.instances).emit('terminal'); });
+    await waitFor(() => expect(screen.getAllByText('cancelled', { exact: true })).toHaveLength(2));
+    await act(async () => { finishShutdown(await response(running)); });
+    expect(screen.getAllByText('cancelled', { exact: true })).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Start job' })).toBeEnabled();
   });
 
   it('blocks every persistence action when a source draft is invalid', async () => {
