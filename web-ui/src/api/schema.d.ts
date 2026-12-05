@@ -1117,6 +1117,11 @@ export interface components {
             /** Type */
             type: string;
         };
+        /** ParquetImportErrorResponse */
+        ParquetImportErrorResponse: {
+            /** Detail */
+            detail: string;
+        };
         /** ParquetImportResponse */
         ParquetImportResponse: {
             /** Data */
@@ -5517,6 +5522,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ParquetImportResponse"];
+                };
+            };
+            /** @description Converter memory limit could not be installed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParquetImportErrorResponse"];
                 };
             };
         };

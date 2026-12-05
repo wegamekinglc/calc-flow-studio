@@ -56,8 +56,10 @@ from calc_flow_studio.models import (
 from calc_flow_studio.models import ProjectDocument as ProjectDocumentResponse
 from calc_flow_studio.parquet_import import (
     MAX_PARQUET_UPLOAD_BYTES,
+    ParquetImportErrorResponse,
     ParquetImportLimit,
     ParquetImportResponse,
+    ParquetWorkerUnavailable,
     run_parquet_conversion,
 )
 from calc_flow_studio.project_comparison import (
@@ -352,6 +354,12 @@ def register_project_routes(
     @app.post(
         f"{API_PREFIX}/data-sources/parquet",
         response_model=ParquetImportResponse,
+        responses={
+            status.HTTP_503_SERVICE_UNAVAILABLE: {
+                "description": "Converter memory limit could not be installed",
+                "model": ParquetImportErrorResponse,
+            }
+        },
         openapi_extra={
             "requestBody": {
                 "required": True,
@@ -363,7 +371,7 @@ def register_project_routes(
             },
         },
     )
-    async def import_parquet(request: Request) -> ParquetImportResponse:
+    async def import_parquet(request: Request) -> ParquetImportResponse | Response:
         if parquet_conversion.locked():
             raise http_error(429, "Another Parquet import is in progress")
         async with parquet_conversion:
@@ -373,8 +381,21 @@ def register_project_routes(
                 label="Parquet upload",
                 size_error=413,
             )
+            conversion = asyncio.create_task(run_parquet_conversion(content))
+            # The upload has ended. The next ASGI receive waits for disconnect.
+            disconnect = asyncio.create_task(request.receive())
             try:
-                return await run_parquet_conversion(content)
+                done, _ = await asyncio.wait(
+                    (conversion, disconnect), return_when=asyncio.FIRST_COMPLETED
+                )
+                if disconnect in done:
+                    disconnect.result()
+                    return Response(status_code=499)
+                return conversion.result()
+            except ParquetWorkerUnavailable as error:
+                raise http_error(
+                    status.HTTP_503_SERVICE_UNAVAILABLE, str(error)
+                ) from error
             except ParquetImportLimit as error:
                 raise http_error(413, str(error)) from error
             except TimeoutError as error:
@@ -383,6 +404,10 @@ def register_project_routes(
                 ) from error
             except (ValueError, OSError) as error:
                 raise http_error(422, "Could not read the Parquet file") from error
+            finally:
+                conversion.cancel()
+                disconnect.cancel()
+                await asyncio.gather(conversion, disconnect, return_exceptions=True)
 
     async def stored_project(project_id: str) -> ProjectDocument:
         return await _execution_project(projects, project_id)

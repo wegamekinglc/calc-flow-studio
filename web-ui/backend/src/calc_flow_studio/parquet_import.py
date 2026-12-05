@@ -3,17 +3,16 @@
 from __future__ import annotations
 
 import asyncio
-import os
 import sys
 from base64 import b64encode
 from contextlib import suppress
-from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 
 from calc_flow_studio.models import StrictModel
 from calc_flow_studio.output_preview import _MAX_PARQUET_FOOTER_BYTES
+from calc_flow_studio.parquet_worker_limits import apply_memory_limit
 
 MAX_PARQUET_UPLOAD_BYTES = 4 * 1024 * 1024
 _MAX_DECODED_BYTES = 16 * 1024 * 1024
@@ -22,11 +21,19 @@ _MAX_ROWS = 100_000
 _MAX_COLUMNS = 128
 _SAMPLE_ROWS = 8
 _CONVERSION_SECONDS = 15
-_WORKER_ADDRESS_SPACE_BUDGET = 192 * 1024 * 1024
+_LIMIT_SETUP_FAILED = 4
 
 
 class ParquetImportLimit(ValueError):
     pass
+
+
+class ParquetWorkerUnavailable(RuntimeError):
+    pass
+
+
+class ParquetImportErrorResponse(StrictModel):
+    detail: str
 
 
 class ParquetColumn(StrictModel):
@@ -120,14 +127,19 @@ async def run_parquet_conversion(content: bytes) -> ParquetImportResponse:
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,
     )
+    communication = asyncio.create_task(worker.communicate(content))
     try:
         async with asyncio.timeout(_CONVERSION_SECONDS):
-            output, _ = await worker.communicate(content)
+            output, _ = await asyncio.shield(communication)
     finally:
         if worker.returncode is None:
             with suppress(ProcessLookupError):
                 worker.kill()
-            await worker.wait()
+        # Drain the subprocess pipes and reap it before returning the slot.
+        await asyncio.gather(communication, return_exceptions=True)
+        await worker.wait()
+    if worker.returncode == _LIMIT_SETUP_FAILED:
+        raise ParquetWorkerUnavailable("Could not secure the Parquet converter")
     if worker.returncode == 3:
         raise ParquetImportLimit(output.decode("utf-8"))
     if worker.returncode:
@@ -136,27 +148,23 @@ async def run_parquet_conversion(content: bytes) -> ParquetImportResponse:
 
 
 def _worker_main() -> int:
-    if sys.platform == "linux":
-        import resource
+    try:
+        apply_memory_limit()
+    except (AttributeError, OSError, ValueError):
+        return _LIMIT_SETUP_FAILED
 
-        # Arrow and its libraries already hold mappings. Cap further growth.
-        mapped_pages = int(Path("/proc/self/statm").read_text().split()[0])
-        limit = mapped_pages * os.sysconf("SC_PAGE_SIZE") + _WORKER_ADDRESS_SPACE_BUDGET
-        soft, hard = resource.getrlimit(resource.RLIMIT_AS)
-        if soft != resource.RLIM_INFINITY:
-            limit = min(limit, soft)
-        resource.setrlimit(resource.RLIMIT_AS, (limit, hard))
     content = sys.stdin.buffer.read(MAX_PARQUET_UPLOAD_BYTES + 1)
     try:
         if len(content) > MAX_PARQUET_UPLOAD_BYTES:
             raise ParquetImportLimit("Parquet exceeds the 4 MiB upload limit")
         output = convert_parquet(content)
     except (ParquetImportLimit, MemoryError) as error:
-        print(str(error) or "Parquet decoder exceeded its memory limit", end="")
+        message = str(error) or "Parquet decoder exceeded its memory limit"
+        sys.stdout.buffer.write(message.encode("utf-8"))
         return 3
     except (pa.ArrowException, ValueError, OSError, OverflowError, RecursionError):
         return 2
-    print(output.model_dump_json(), end="")
+    sys.stdout.buffer.write(output.model_dump_json().encode("utf-8"))
     return 0
 
 

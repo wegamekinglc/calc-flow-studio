@@ -1671,6 +1671,20 @@
         "title": "ParquetColumn",
         "type": "object"
       },
+      "ParquetImportErrorResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ParquetImportErrorResponse",
+        "type": "object"
+      },
       "ParquetImportResponse": {
         "additionalProperties": false,
         "properties": {
@@ -12855,6 +12869,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParquetImportErrorResponse"
+                }
+              }
+            },
+            "description": "Converter memory limit could not be installed"
           }
         },
         "summary": "Import Parquet"

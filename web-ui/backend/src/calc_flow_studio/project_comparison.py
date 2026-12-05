@@ -22,7 +22,7 @@ _IDENTITIES = {
     "static_inputs": ("name",),
     "data_sources": ("input",),
 }
-_REDACTED = {"data", "secrets", "query", "expression", "options", "root"}
+_REDACTED = {"data", "secrets", "query", "expression", "filter", "options", "root"}
 type Path = tuple[str, ...]
 
 

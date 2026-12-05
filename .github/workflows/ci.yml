@@ -80,6 +80,29 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  parquet-import-native:
+    name: Parquet import (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, windows-2025]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version-file: .python-version
+      - name: Install Studio with the published core wheel
+        run: >-
+          python -m pip install --only-binary=calc-flow-python
+          --constraint web-ui/api-schema-constraints.txt
+          --editable "web-ui/backend[dev]"
+      - name: Test Parquet conversion and cancellation
+        run: python -m pytest -q web-ui/backend/tests/test_parquet_import.py
+
   browser-e2e:
     name: Studio browser workflow
     runs-on: ubuntu-latest

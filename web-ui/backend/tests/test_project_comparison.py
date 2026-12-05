@@ -61,3 +61,56 @@ def test_compares_project_files_by_identity_without_writing(tmp_path: Path) -> N
         unsafe = client.post(f"{url}/compare?format=yaml", content="!!python/object []")
         assert unsafe.status_code == 422
         assert client.get(url).json() == saved
+
+
+def test_compare_returns_only_filter_change_status(tmp_path: Path) -> None:
+    app = create_app(
+        project_directory=tmp_path, run_manager=RunManager(use_processes=False)
+    )
+    document = {
+        "format_version": 3,
+        "id": "filter_comparison",
+        "name": "Filter comparison",
+        "runtime": {"mode": "batch", "options": {}},
+        "graph": {
+            "name": "Filter accounts",
+            "nodes": [
+                {
+                    "id": "calculate",
+                    "operator": {
+                        "kind": "expression",
+                        "expression": "result = account_id + 1",
+                        "filter": "account_id != 8675309",
+                    },
+                }
+            ],
+        },
+        "data_sources": [
+            {
+                "id": "accounts",
+                "input": "input",
+                "format": "inline_json",
+                "data": [{"account_id": 1}],
+            }
+        ],
+    }
+    with TestClient(app) as client:
+        created = client.post("/api/v3/projects", json=document)
+        assert created.status_code == 201, created.text
+        saved = created.json()
+        edited = deepcopy(saved)
+        edited["graph"]["nodes"][0]["operator"]["filter"] = "account_id != 9123456"
+        path = "/api/v3/projects/filter_comparison"
+        result = client.post(f"{path}/compare?format=json", json=edited)
+        assert result.status_code == 200, result.text
+        assert result.json()["differences"] == [
+            {
+                "path": "/graph/nodes/calculate/operator/filter",
+                "change": "changed",
+                "redacted": True,
+                "before": None,
+                "after": None,
+            }
+        ]
+        assert "8675309" not in result.text and "9123456" not in result.text
+        assert client.get(path).json() == saved

@@ -44,6 +44,7 @@ markers = [
 
 [tool.coverage.run]
 source = ["calc_flow_studio"]
+patch = ["subprocess"]
 
 [tool.coverage.report]
 fail_under = 85
