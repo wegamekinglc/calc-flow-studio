@@ -1,12 +1,15 @@
 import json
+from io import BytesIO
 from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from calc_flow_studio.models import JSONValue
 from calc_flow_studio.output_preview import (
     ParquetSink,
     parquet_sinks,
+    preview_parquet_part,
     read_parquet_sink,
 )
 
@@ -99,3 +102,52 @@ def test_preview_caps_rows_and_bytes_without_changing_total(tmp_path: Path):
         assert preview.rows == ({"value": "new"},)
         assert preview.total_rows == 3
         assert preview.truncated
+
+
+def test_parquet_preview_preserves_signed_and_unsigned_integer_precision(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "result"
+    directory = _commit(root, 1, ["a", "b", "c", "d"])
+    safe = 2**53 - 1
+    part = directory / "part-0000.parquet"
+    pq.write_table(
+        pa.table(
+            {
+                "signed": pa.array([-safe, -safe - 1, -(2**63), safe], pa.int64()),
+                "unsigned": pa.array(
+                    [safe, safe + 1, safe + 2, 2**64 - 1], pa.uint64()
+                ),
+                "nested": pa.array(
+                    [[safe], [safe + 1], None, []], pa.list_(pa.uint64())
+                ),
+            }
+        ),
+        part,
+    )
+
+    preview = read_parquet_sink(
+        ParquetSink("result", root), 1, max_rows=10, max_bytes=4096
+    )
+
+    assert preview is not None
+    assert json.loads(preview.model_dump_json())["rows"] == [
+        {"signed": -safe, "unsigned": safe, "nested": [safe]},
+        {
+            "signed": str(-safe - 1),
+            "unsigned": str(safe + 1),
+            "nested": [str(safe + 1)],
+        },
+        {"signed": str(-(2**63)), "unsigned": "9007199254740993", "nested": None},
+        {"signed": safe, "unsigned": str(2**64 - 1), "nested": []},
+    ]
+
+    raw_rows: list[JSONValue] = []
+    preview_parquet_part(
+        BytesIO(part.read_bytes()),
+        raw_rows,
+        max_rows=10,
+        max_bytes=4096,
+        include_schema=True,
+    )
+    assert raw_rows[2] == {"signed": -(2**63), "unsigned": safe + 2, "nested": None}

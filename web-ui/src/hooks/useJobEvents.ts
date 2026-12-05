@@ -16,13 +16,13 @@ export function useJobEvents(
   useEffect(() => {
     if (!jobId) return;
 
-    let active = true;
-    // Read the cancellation flag through a helper: control-flow narrowing must
-    // not carry across the awaited job request, where stop() may clear it.
-    const isLive = (): boolean => active;
+    const controller = new AbortController();
+    const isLive = (): boolean => !controller.signal.aborted;
     let closed = false;
     let consecutiveErrors = 0;
-    let refreshRevision = 0;
+    let refreshing = false;
+    let refreshPending = false;
+    let terminalSeen = false;
     let pollTimer: number | undefined;
     let encodedJobId: string;
     try {
@@ -40,7 +40,7 @@ export function useJobEvents(
     };
 
     const stop = () => {
-      active = false;
+      controller.abort();
       closeSource();
       if (pollTimer !== undefined) {
         window.clearTimeout(pollTimer);
@@ -48,43 +48,48 @@ export function useJobEvents(
       }
     };
 
-    const refresh = async (acceptTerminal: boolean): Promise<boolean> => {
-      if (!isLive()) return true;
-      const revision = ++refreshRevision;
+    const refresh = async (): Promise<void> => {
+      if (!isLive()) return;
+      refreshing = true;
       try {
-        const current = await api.job(jobId);
-        if (!isLive()) return true;
-        if (revision !== refreshRevision) return false;
+        const current = await api.job(jobId, controller.signal);
+        if (!isLive()) return;
         const terminal = isTerminalJobStatus(current.status);
         // Keep receiving progress until the terminal SSE event arrives.
-        if (terminal && !acceptTerminal) return false;
-        onUpdate(current);
-        if (terminal) stop();
-        return terminal;
+        if (!terminal || terminalSeen || closed) {
+          onUpdate(current);
+          if (terminal) stop();
+        }
       } catch (error) {
-        if (!isLive()) return true;
-        if (revision !== refreshRevision) return false;
+        if (!isLive()) return;
         if (error instanceof ApiContractError) {
           stop();
           onError(error);
-          return true;
         }
         // A later event or polling attempt can recover a transient request failure.
+      } finally {
+        refreshing = false;
       }
-      return false;
+
+      if (!isLive()) return;
+      if (refreshPending) {
+        refreshPending = false;
+        void refresh();
+      } else if (closed || terminalSeen) {
+        pollTimer = window.setTimeout(() => {
+          pollTimer = undefined;
+          void refresh();
+        }, 500);
+      }
     };
 
-    const poll = async () => {
-      if (!isLive()) return;
-      if (await refresh(true)) return;
-      if (!isLive()) return;
-      pollTimer = window.setTimeout(() => {
-        pollTimer = undefined;
-        void poll();
-      }, 500);
+    const queueRefresh = () => {
+      if (refreshing) refreshPending = true;
+      else if (pollTimer === undefined) void refresh();
     };
 
     const refreshFromEvent = (raw: Event) => {
+      if (!isLive() || closed) return;
       if (raw instanceof MessageEvent) {
         try {
           const event: unknown = JSON.parse(raw.data);
@@ -100,16 +105,18 @@ export function useJobEvents(
           // The status refresh still recovers from a malformed optional summary.
         }
       }
-      void refresh(raw.type === 'terminal');
+      terminalSeen ||= raw.type === 'terminal';
+      queueRefresh();
     };
     const handleOpen = () => {
       consecutiveErrors = 0;
     };
     const handleError = () => {
+      if (!isLive() || closed) return;
       consecutiveErrors += 1;
       if (consecutiveErrors < 2) return;
       closeSource();
-      void poll();
+      queueRefresh();
     };
     eventTypes.forEach((type) => source.addEventListener(type, refreshFromEvent));
     source.addEventListener('open', handleOpen);

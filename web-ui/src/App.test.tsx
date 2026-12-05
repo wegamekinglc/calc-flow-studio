@@ -118,6 +118,36 @@ const commitDataSourceText = (sourceLabel: string, dataText: string) => {
   fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
 };
 
+const stubProjectSaving = (
+  projects: ProjectDocument[],
+  build: (project: ProjectDocument, source: string) => Promise<Response>,
+  jobs: JobResponse[] = [],
+) => {
+  const summaries = projects.map((project) => ({
+    id: project.id, name: project.name, description: project.description,
+    node_count: project.graph.nodes.length,
+  }));
+  const compile = vi.fn(build);
+  const save = vi.fn((project: ProjectDocument) => response(project));
+  vi.stubGlobal('fetch', withSession(vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input);
+    if (path === '/api/v3/catalog') return response(catalog);
+    if (path === '/api/v3/capabilities') return response(capabilities);
+    if (path === '/api/v3/projects') return response(summaries);
+    if (path === '/api/v3/jobs') return response(jobs);
+    if (path.endsWith('/outputs')) return response({ outputs: {} });
+    if (path === '/api/v3/python/compile') {
+      const { project, source } = JSON.parse(String(init?.body));
+      return compile(project, source);
+    }
+    const project = projects.find(({ id }) => path === `/api/v3/projects/${id}`);
+    if (!project) throw new Error(`Unexpected request ${path}`);
+    if (init?.method === 'PUT') return save(JSON.parse(String(init.body)));
+    return response(project);
+  })));
+  return { compile, save };
+};
+
 afterEach(() => {
   vi.unstubAllGlobals();
   localStorage.clear();
@@ -221,7 +251,14 @@ describe('Calc Flow Studio', () => {
       if (path === '/api/v3/examples/strategy-market-value?mode=stream') return streamingResponse;
       if (path === '/api/v3/examples/strategy-market-value/python') return response({ source: starterCode });
       if (path === '/api/v3/python/check') return response({ diagnostics: [] });
-      if (path === '/api/v3/python/compile') return response(JSON.parse(String(init?.body)).project);
+      if (path === '/api/v3/python/compile') {
+        const { source, project } = JSON.parse(String(init?.body));
+        if (source === 'invalid') return response({ detail: 'Invalid Python draft' }, 422);
+        return response({
+          ...project,
+          graph: { ...project.graph, name: source.includes('updated = ') ? 'updated_graph' : 'initial_graph' },
+        });
+      }
       if (path === '/api/v3/jobs') return response([]);
       if (path === '/api/v3/projects' && init?.method === 'POST') {
         return response(JSON.parse(String(init.body)), 201);
@@ -294,20 +331,139 @@ describe('Calc Flow Studio', () => {
       project: { id: streamExample.id, runtime: { mode: 'stream' } },
     });
 
+    const streamEditor = EditorView.findFromDOM(screen.getByLabelText('Python project code'));
+    if (!streamEditor) throw new Error('Streaming Python project editor missing');
+    act(() => streamEditor.dispatch({
+      changes: { from: 0, to: streamEditor.state.doc.length, insert: 'invalid' },
+    }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Invalid Python draft');
+    expect(saves()).toHaveLength(0);
+
+    const latestCode = `${editedCode}\nupdated = True`;
+    act(() => streamEditor.dispatch({
+      changes: { from: 0, to: streamEditor.state.doc.length, insert: latestCode },
+    }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('Project saved');
-    expect(builds()).toHaveLength(1);
+    expect(builds()).toHaveLength(3);
+    expect(JSON.parse(String(builds()[2]?.[1]?.body)).source).toBe(latestCode);
     expect(saves()).toHaveLength(1);
     expect(JSON.parse(String(saves()[0]?.[1]?.body))).toMatchObject({
       id: streamExample.id,
       name: 'Edited strategy valuation',
       runtime: { mode: 'stream' },
+      graph: { name: 'updated_graph' },
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Build & validate' }));
     await screen.findByText('Graph compiled successfully');
-    expect(builds()).toHaveLength(2);
+    expect(builds()).toHaveLength(4);
     expect(validations()[1]?.[1]?.body).toBeUndefined();
+  });
+
+  it('preserves the SQL graph when saving a rename after switching from another Python project', async () => {
+    const first = { ...blankProject(), id: 'first', name: 'Python workspace' };
+    const second = { ...blankProject(), id: 'second', name: 'Existing SQL workspace' };
+    const { compile, save } = stubProjectSaving([first, second], (project) => response({
+      ...project, graph: { ...project.graph, name: 'starter_build' },
+    }));
+    render(<App />);
+    const name = screen.getByLabelText('Project name');
+    await waitFor(() => expect(name).toHaveValue(first.name));
+    fireEvent.click(screen.getByRole('tab', { name: 'Python' }));
+    await screen.findByLabelText('Python project code');
+    fireEvent.change(screen.getByLabelText('Project'), { target: { value: second.id } });
+    await waitFor(() => expect(name).toHaveValue(second.name));
+
+    const renamed = 'Renamed SQL workspace';
+    fireEvent.change(name, { target: { value: renamed } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Project saved');
+
+    expect(save).toHaveBeenCalledExactlyOnceWith({ ...second, name: renamed });
+    expect(compile).not.toHaveBeenCalled();
+  });
+
+  it('locks project edits through Python compile and save while keeping the active job observable', async () => {
+    const project: ProjectDocument = {
+      ...blankProject(),
+      id: 'stream_project',
+      name: 'Active stream',
+      runtime: {
+        mode: 'stream',
+        options: { checkpoint_interval_ms: 30_000, max_batch_rows: 10, max_batch_bytes: 1024 },
+      },
+      data_sources: [],
+    };
+    const job: JobResponse = {
+      id: 'job_active', project_id: project.id, status: 'running',
+      created_at: '2026-01-01T00:00:00Z', started_at: '2026-01-01T00:00:01Z',
+      finished_at: null, error_code: null, reason_code: null, error: null,
+    };
+    let finishCompile!: (result: Response) => void;
+    const compiling = new Promise<Response>((resolve) => { finishCompile = resolve; });
+    let finishSave!: (result: Response) => void;
+    const saving = new Promise<Response>((resolve) => { finishSave = resolve; });
+    const { compile, save } = stubProjectSaving([project], () => compiling, [job]);
+    save.mockReturnValueOnce(saving);
+    vi.stubGlobal('EventSource', FakeEventSource);
+    render(<App />);
+    const cancel = await screen.findByRole('button', { name: 'Cancel job' });
+    const name = screen.getByLabelText('Project name');
+    const graphName = screen.getByLabelText('Graph name');
+    fireEvent.click(screen.getByRole('tab', { name: 'Python' }));
+    await screen.findByLabelText('Python project code');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(compile).toHaveBeenCalledOnce());
+
+    expect(name).toBeDisabled();
+    expect(graphName).toBeDisabled();
+    expect(cancel).toBeEnabled();
+    await act(async () => finishCompile(await response(project)));
+    await waitFor(() => expect(save).toHaveBeenCalledOnce());
+    expect(name).toBeDisabled();
+    expect(graphName).toBeDisabled();
+
+    await act(async () => finishSave(await response(project)));
+    await screen.findByText('Project saved');
+    expect(name).toBeEnabled();
+    expect(graphName).toBeEnabled();
+    expect(cancel).toBeEnabled();
+    expect(at(FakeEventSource.instances).close).not.toHaveBeenCalled();
+  });
+
+  it('saves the current Python draft and keeps rebuilt batch inputs on the next plain save', async () => {
+    const project = { ...blankProject(), id: 'batch_project', name: 'Batch workspace' };
+    const { compile, save } = stubProjectSaving([project], (prepared) => response({
+      ...prepared,
+      data_sources: prepared.data_sources.map((source) => ({
+        ...source, data: [{ a: 1, b: 42 }],
+      })),
+    }));
+    render(<App />);
+    await waitFor(() => expect(screen.getByLabelText('Project name')).toHaveValue(project.name));
+    fireEvent.click(screen.getByRole('tab', { name: 'Python' }));
+    const editor = EditorView.findFromDOM(await screen.findByLabelText('Python project code'));
+    if (!editor) throw new Error('Python project editor missing');
+    const source = `${editor.state.doc.toString()}\n# Preserve my updated draft`;
+    act(() => editor.dispatch({
+      changes: { from: 0, to: editor.state.doc.length, insert: source },
+    }));
+
+    const saveButton = screen.getByRole('button', { name: 'Save' });
+    fireEvent.click(saveButton);
+    await screen.findByText('Project saved');
+    expect(compile).toHaveBeenCalledWith(expect.objectContaining({ id: project.id }), source);
+    const [firstSave] = at(save.mock.calls);
+    expect(firstSave.data_sources[0]?.data).toEqual([{ a: 1, b: 42 }]);
+
+    fireEvent.click(screen.getByRole('tab', { name: 'SQL' }));
+    fireEvent.click(saveButton);
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    const [secondSave] = at(save.mock.calls, 1);
+    expect(secondSave.data_sources[0]?.data).toEqual([{ a: 1, b: 42 }]);
+    expect(compile).toHaveBeenCalledOnce();
   });
 
   it('offers exactly the Arrow types accepted by the Rust runtime', () => {
@@ -775,6 +931,66 @@ describe('Calc Flow Studio', () => {
     ));
     expect(container.querySelector('.status-pill')).not.toBeInTheDocument();
     expect(at(FakeEventSource.instances).close).toHaveBeenCalledOnce();
+  });
+
+  it.each(['retry', 'reload', 'missing'])('handles unsaved stream job recovery after a 503 (%s)', async (recovery) => {
+    const project: ProjectDocument = {
+      ...blankProject(),
+      id: `market_value_${'a'.repeat(32)}`,
+      name: 'Unsaved streaming example',
+      runtime: { mode: 'stream', options: { checkpoint_interval_ms: 30_000, max_batch_bytes: 1024, max_batch_rows: 10 } },
+      data_sources: [],
+    };
+    const job: JobResponse = {
+      id: 'job_unsaved',
+      project_id: project.id,
+      status: 'running',
+      created_at: '2026-01-01T00:00:00Z',
+      started_at: '2026-01-01T00:00:01Z',
+      finished_at: null,
+      error_code: null,
+      reason_code: null,
+      error: null,
+    };
+    const key = 'calc-flow-studio:stream-example-run:v1';
+    const remembered = JSON.stringify({ project, jobId: job.id, authoring: 'sql' });
+    sessionStorage.setItem(key, remembered);
+    const getJob = vi.fn()
+      .mockImplementationOnce(() => response({ detail: 'Studio temporarily unavailable' }, 503))
+      .mockImplementation(() => recovery === 'missing'
+        ? response({ detail: 'Job not found' }, 404)
+        : response(job));
+    vi.stubGlobal('fetch', withSession(vi.fn((input: RequestInfo | URL) => {
+      switch (String(input)) {
+        case '/api/v3/catalog': return response(catalog);
+        case '/api/v3/capabilities': return response(capabilities);
+        case '/api/v3/projects': return response([]);
+        case '/api/v3/jobs/job_unsaved': return getJob();
+        case '/api/v3/jobs/job_unsaved/outputs': return response({ outputs: {} });
+        default: throw new Error(`Unexpected request ${input}`);
+      }
+    })));
+    vi.stubGlobal('EventSource', FakeEventSource);
+
+    const { unmount } = render(<App />);
+    await screen.findByText(/Studio temporarily unavailable/);
+    expect(sessionStorage.getItem(key)).toBe(remembered);
+    if (recovery === 'reload') {
+      unmount();
+      render(<App />);
+    } else {
+      fireEvent.click(screen.getByRole('button', { name: 'Retry job recovery' }));
+    }
+
+    if (recovery === 'missing') {
+      await waitFor(() => expect(sessionStorage.getItem(key)).toBeNull());
+      expect(screen.queryByRole('button', { name: 'Retry job recovery' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Cancel job' })).toBeNull();
+      return;
+    }
+    expect(await screen.findByRole('button', { name: 'Cancel job' })).toBeEnabled();
+    expect(screen.getByLabelText('Project name')).toHaveValue(project.name);
+    expect(getJob).toHaveBeenCalledTimes(2);
   });
 
   it('restores an active job and keeps cancellation available during a graceful stop request', async () => {

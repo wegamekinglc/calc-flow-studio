@@ -58,8 +58,10 @@ saved input data. For Stream, define the schema in the source or bound port
 settings. Use table field names in expressions and return a mapping of named
 results. Drop, rename, or derive fields with `table.select(...)`. For a
 configured file sink, `output(table, format="parquet")` sets the output
-format. Studio compiles the calculation and lays out the graph when you
-validate or run it.
+format. Studio compiles the current calculation and lays out the graph when you
+save, validate, or run it in the Python workspace. If the build fails, Studio
+shows the error and keeps the previous saved version. Switching to another
+saved project opens its SQL workspace.
 Python runs with the permissions of the Studio process. Drafts are kept in
 the current browser, and saved or exported project documents carry the built
 graph.
@@ -169,7 +171,9 @@ Select **Start job**. This example reaches `completed` and writes Parquet
 outputs containing totals `3` and `7` beneath `.calc-flow-output`. **Streaming
 results** previews committed Parquet sink rows during the job and after it
 finishes. It covers up to 16 recent completed checkpoints and displays up
-to 1,000 rows per output binding, subject to response size limits.
+to 1,000 rows per output binding, subject to response size limits. In the
+streaming results API, row integers outside JavaScript's safe integer range
+are decimal strings, including in nested values.
 
 Checkpoint storage requires a graph name containing only ASCII letters,
 numbers, dots, underscores, or dashes. Existing projects using `Main pipeline`

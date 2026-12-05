@@ -426,6 +426,12 @@ class ValidationIssue(StrictModel):
     message: str
 
 
+class HttpErrorResponse(StrictModel):
+    """An HTTP error with a human-readable detail."""
+
+    detail: str
+
+
 class RequestError(StrictModel):
     """One request-validation error as FastAPI emits it."""
 
@@ -433,6 +439,7 @@ class RequestError(StrictModel):
     loc: tuple[str | int, ...] = ()
     msg: str
     input: object | None = None
+    ctx: dict[str, object] | None = None
 
 
 class ProjectInvalidResponse(StrictModel):
@@ -551,7 +558,12 @@ class TableOutputPreview(StrictModel):
 
 
 class JobOutputsResponse(StrictModel):
-    outputs: dict[str, TableOutputPreview]
+    outputs: dict[str, TableOutputPreview] = Field(
+        description=(
+            "Committed Parquet previews. Row integers outside JavaScript's safe "
+            "integer range are decimal strings, including inside nested values."
+        )
+    )
 
 
 class ArrayOutputPreview(StrictModel):

@@ -15,6 +15,7 @@ interface StreamConfigEditorProps {
   connectors: readonly ConnectorCapability[];
   onChange: Dispatch<EditableProject>;
   runtimeBusy?: boolean;
+  editingDisabled?: boolean;
   exampleModeSwitch?: {
     disabled: boolean;
     onChange: Dispatch<EditableProject['runtime']['mode']>;
@@ -103,6 +104,7 @@ export function StreamConfigEditor({
   connectors,
   onChange,
   runtimeBusy = false,
+  editingDisabled = false,
   exampleModeSwitch,
 }: StreamConfigEditorProps) {
   const sources = connectors.filter(({ kind }) => kind === 'source' || kind === 'both');
@@ -222,7 +224,7 @@ export function StreamConfigEditor({
       </p>}
 
       {streamOptions && (
-        <>
+        <fieldset className="stream-config-fields" disabled={editingDisabled}>
           <label>
             Graph name
             <input value={project.graph.name} onChange={(event) => {
@@ -436,7 +438,7 @@ export function StreamConfigEditor({
               </button>
             </article>
           ))}
-        </>
+        </fieldset>
       )}
     </section>
   );

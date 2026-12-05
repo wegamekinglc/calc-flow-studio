@@ -225,8 +225,9 @@ class _ReplayParquetSink:
             )
         if written == stage:
             stage.rename(final)
-            _sync_directory(self._staging)
-            _sync_directory(self._directory)
+        # A previous attempt may have renamed the epoch before either sync failed.
+        _sync_directory(self._staging)
+        _sync_directory(self._directory)
         if self._capture is not None:
             commits = self._capture.commits.setdefault(self._binding, {})
             existing = commits.get(epoch)

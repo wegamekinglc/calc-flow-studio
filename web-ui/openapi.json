@@ -1041,6 +1041,21 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HttpErrorResponse": {
+        "additionalProperties": false,
+        "description": "An HTTP error with a human-readable detail.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "HttpErrorResponse",
+        "type": "object"
+      },
       "InvalidValidationReport": {
         "additionalProperties": false,
         "properties": {
@@ -1139,6 +1154,7 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/TableOutputPreview"
             },
+            "description": "Committed Parquet previews. Row integers outside JavaScript's safe integer range are decimal strings, including inside nested values.",
             "title": "Outputs",
             "type": "object"
           }
@@ -11576,6 +11592,30 @@
         "title": "ProviderPortResponse",
         "type": "object"
       },
+      "PythonCompileInvalidResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RequestError"
+                },
+                "type": "array"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "PythonCompileInvalidResponse",
+        "type": "object"
+      },
       "PythonCompileRequest": {
         "additionalProperties": false,
         "properties": {
@@ -11613,6 +11653,18 @@
         "additionalProperties": false,
         "description": "One request-validation error as FastAPI emits it.",
         "properties": {
+          "ctx": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ctx"
+          },
           "input": {
             "anyOf": [
               {},
@@ -13046,6 +13098,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpErrorResponse"
+                }
+              }
+            },
+            "description": "Job not found"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -13257,6 +13319,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpErrorResponse"
+                }
+              }
+            },
+            "description": "Job not found"
           },
           "422": {
             "content": {
@@ -13843,6 +13915,16 @@
             },
             "description": "Successful Response"
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpErrorResponse"
+                }
+              }
+            },
+            "description": "Python request exceeds the size limit"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -13881,17 +13963,44 @@
             },
             "description": "Successful Response"
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpErrorResponse"
+                }
+              }
+            },
+            "description": "Python request exceeds the size limit"
+          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/PythonCompileInvalidResponse"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Invalid request or Python build failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpErrorResponse"
+                }
+              }
+            },
+            "description": "Python build worker is unavailable"
           },
           "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpErrorResponse"
+                }
+              }
+            },
             "description": "Python build timed out"
           }
         },
