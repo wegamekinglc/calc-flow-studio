@@ -376,3 +376,7 @@ pre { max-height: 220px; overflow: auto; padding: 9px; border-radius: 6px; color
   .data-source-dialog-body { padding: 14px 12px; }
   .data-source-dialog-actions { padding: 12px; }
 }
+
+.file-preview-scroll { overflow: auto; }
+.file-preview-table { border-collapse: collapse; text-align: left; }
+.file-preview-table th, .file-preview-table td { padding: 6px 10px; border-bottom: 1px solid var(--line); }

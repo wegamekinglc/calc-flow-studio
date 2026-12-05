@@ -15,9 +15,13 @@ import {
   decodeJobList,
   decodeJobOutputsResponse,
   decodeJobResponse,
+  decodeMarketValueComparison,
+  decodeMarketValueComparisonRun,
   decodeRunResponse,
   decodeValidationReport,
 } from './decoders';
+
+import type { components } from './schema';
 
 export { ApiContractError };
 
@@ -68,8 +72,8 @@ const detailMessage = (detail: unknown): string | null => {
   return null;
 };
 
-async function launchToken(): Promise<string> {
-  const session = await fetch(`${API_PREFIX}/session`, { cache: 'no-store' });
+async function launchToken(signal?: AbortSignal | null): Promise<string> {
+  const session = await fetch(`${API_PREFIX}/session`, { cache: 'no-store', signal });
   if (!session.ok) throw new ApiError('Could not get Studio launch token', session.status);
   const body: unknown = await session.json();
   if (!body || typeof body !== 'object' || !('token' in body)
@@ -81,7 +85,7 @@ async function launchToken(): Promise<string> {
 
 async function response(path: string, init?: RequestInit): Promise<Response> {
   const token = MUTATING_METHODS.has(init?.method?.toUpperCase() ?? 'GET')
-    ? await launchToken()
+    ? await launchToken(init?.signal)
     : null;
   const response = await fetch(path, {
     ...init,
@@ -162,6 +166,15 @@ export const api = {
     null,
     { cache: 'no-store' },
   ),
+  startMarketValueComparison: () => request<components['schemas']['MarketValueComparisonRun']>(
+    `${API_PREFIX}/examples/strategy-market-value/comparison`, decodeMarketValueComparisonRun, { method: 'POST' },
+  ),
+  marketValueComparison: (jobId: string, signal: AbortSignal) =>
+    request<components['schemas']['MarketValueComparison']>(
+      `${API_PREFIX}/jobs/${pathId(jobId)}/market-value-comparison`,
+      decodeMarketValueComparison,
+      { signal, cache: 'no-store' },
+    ),
   marketValuePython: (signal?: AbortSignal) => request<{ source: string }>(
     `${API_PREFIX}/examples/strategy-market-value/python`,
     null,
@@ -195,6 +208,10 @@ export const api = {
     }),
   deleteProject: (id: string) =>
     request<undefined>(`${API_PREFIX}/projects/${pathId(id)}`, null, { method: 'DELETE' }),
+  importParquet: (file: File, signal: AbortSignal) =>
+    request<components['schemas']['ParquetImportResponse']>(`${API_PREFIX}/data-sources/parquet`, null, {
+      method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file, signal,
+    }),
   importProject: (document: string, format: 'json' | 'yaml', replace = false) =>
     request<ProjectDocument>(
       `${API_PREFIX}/projects/import?format=${format}&replace=${String(replace)}`,
@@ -205,6 +222,17 @@ export const api = {
           'Content-Type': format === 'json' ? 'application/json' : 'application/yaml',
         },
         body: document,
+      },
+    ),
+  compareProject: (id: string, file: File, format: 'json' | 'yaml', signal: AbortSignal) =>
+    request<components['schemas']['ProjectComparisonResponse']>(
+      `${API_PREFIX}/projects/${pathId(id)}/compare?format=${format}`,
+      null,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': format === 'json' ? 'application/json' : 'application/yaml' },
+        body: file,
+        signal,
       },
     ),
   exportProject: (id: string, format: 'json' | 'yaml') =>

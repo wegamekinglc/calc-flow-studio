@@ -261,3 +261,39 @@ def test_stream_example_can_cancel_after_ingestion_and_replay_again(
             33_000,
         ]
         assert client.get("/api/v3/projects").json() == []
+
+
+def test_comparison_verifies_paired_market_value_runs(tmp_path, monkeypatch) -> None:
+    from calc_flow_studio import market_value_replay
+    from calc_flow_studio.run_manager import RunManager
+
+    monkeypatch.setattr(market_value_replay, "_REPLAY_SEGMENT_SECONDS", 0.01)
+    app = create_app(
+        project_directory=tmp_path / "projects",
+        example_output_directory=tmp_path / "outputs",
+        run_manager=RunManager(
+            use_processes=False, checkpoint_directory=tmp_path / "checkpoints"
+        ),
+    )
+    with TestClient(app) as client:
+        started = client.post(f"{EXAMPLE}/comparison")
+        assert started.status_code == 202, started.text
+        ids = started.json()
+        job_id = ids["job_id"]
+        _finished(client, f"/api/v3/previews/{ids['preview_id']}")
+        job = _finished(client, f"/api/v3/jobs/{job_id}")
+        url = f"/api/v3/jobs/{job_id}/market-value-comparison"
+        result = client.get(url).json()
+        assert result["status"] == "match", result
+        assert result["preview_id"] == ids["preview_id"]
+        assert result["job_id"] == job_id
+        assert [table["batch_rows"] for table in result["tables"]] == [8, 4]
+        assert [table["stream_rows"] for table in result["tables"]] == [8, 4]
+        assert result["final_strategy_cents"] == "33000"
+
+        output = tmp_path / "outputs" / job["project_id"] / "runs" / job_id
+        part = next(output.glob("*/epoch=*/part-*.parquet"))
+        part.write_bytes(part.read_bytes() + b"unexpected bytes")
+        incomplete = client.get(url).json()
+        assert incomplete["status"] == "incomplete"
+        assert any(not table["stream_complete"] for table in incomplete["tables"])

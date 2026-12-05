@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator
+from contextlib import suppress
 from pathlib import Path
 from time import monotonic
 from typing import Literal, Protocol
@@ -28,6 +29,10 @@ from pydantic import TypeAdapter, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from calc_flow_studio.late_output import project_late_issues
+from calc_flow_studio.market_value_comparison import (
+    MarketValueComparison,
+    MarketValueComparisonRun,
+)
 from calc_flow_studio.market_value_example import market_value_example
 from calc_flow_studio.market_value_python import market_value_python_source
 from calc_flow_studio.models import (
@@ -49,6 +54,18 @@ from calc_flow_studio.models import (
     ValidationReport,
 )
 from calc_flow_studio.models import ProjectDocument as ProjectDocumentResponse
+from calc_flow_studio.parquet_import import (
+    MAX_PARQUET_UPLOAD_BYTES,
+    ParquetImportErrorResponse,
+    ParquetImportLimit,
+    ParquetImportResponse,
+    ParquetWorkerUnavailable,
+    run_parquet_conversion,
+)
+from calc_flow_studio.project_comparison import (
+    ProjectComparisonResponse,
+    compare_projects,
+)
 from calc_flow_studio.run_manager import (
     CapabilitySnapshotError,
     RunManagerError,
@@ -109,7 +126,11 @@ class RunManagerProtocol(Protocol):
 
     def cancel(self, run_id: str) -> RunResponse: ...
 
-    def submit_job(self, project: ProjectDocument) -> JobResponse: ...
+    def submit_job(
+        self, project: ProjectDocument, *, comparison_preview_id: str | None = None
+    ) -> JobResponse: ...
+
+    def get_market_value_comparison(self, job_id: str) -> MarketValueComparison: ...
 
     def get_job(self, job_id: str) -> JobResponse: ...
 
@@ -252,7 +273,9 @@ class PythonExampleSource(StrictModel):
     source: str
 
 
-def register_example_routes(app: FastAPI, output_directory: Path) -> None:
+def register_example_routes(
+    app: FastAPI, output_directory: Path, run_manager: RunManagerProtocol
+) -> None:
     @app.get(
         f"{API_PREFIX}/examples/strategy-market-value",
         response_model=ProjectDocumentResponse,
@@ -268,6 +291,39 @@ def register_example_routes(app: FastAPI, output_directory: Path) -> None:
     @app.get(f"{API_PREFIX}/examples/strategy-market-value/python")
     def load_strategy_market_value_python() -> PythonExampleSource:
         return PythonExampleSource(source=market_value_python_source())
+
+    @app.post(
+        f"{API_PREFIX}/examples/strategy-market-value/comparison",
+        response_model=MarketValueComparisonRun,
+        status_code=status.HTTP_202_ACCEPTED,
+    )
+    def start_strategy_market_value_comparison() -> MarketValueComparisonRun:
+        batch = market_value_example("batch", output_directory)
+        stream = market_value_example("stream", output_directory)
+        preview = None
+        try:
+            preview = run_manager.submit(batch, RunRequest())
+            job = run_manager.submit_job(stream, comparison_preview_id=preview.id)
+        except (CalcFlowError, RuntimeError, ValueError) as error:
+            if preview is not None:
+                with suppress(KeyError):
+                    run_manager.cancel(preview.id)
+            raise http_error(422, str(error)) from error
+        return MarketValueComparisonRun(preview_id=preview.id, job_id=job.id)
+
+    @app.get(
+        f"{API_PREFIX}/jobs/{{job_id}}/market-value-comparison",
+        response_model=MarketValueComparison,
+    )
+    def market_value_comparison(
+        job_id: str, response: Response
+    ) -> MarketValueComparison:
+        try:
+            comparison = run_manager.get_market_value_comparison(job_id)
+        except KeyError as error:
+            raise http_error(404, "Market-value comparison not found") from error
+        response.headers["Cache-Control"] = "no-store"
+        return comparison
 
 
 async def _execution_project(
@@ -292,6 +348,66 @@ def register_project_routes(
     app: FastAPI, projects: ProjectStoreProtocol, runtime: RuntimeProtocol
 ) -> None:
     """Attach the project CRUD, import/export, and validation routes."""
+
+    parquet_conversion = asyncio.Lock()
+
+    @app.post(
+        f"{API_PREFIX}/data-sources/parquet",
+        response_model=ParquetImportResponse,
+        responses={
+            status.HTTP_503_SERVICE_UNAVAILABLE: {
+                "description": "Converter memory limit could not be installed",
+                "model": ParquetImportErrorResponse,
+            }
+        },
+        openapi_extra={
+            "requestBody": {
+                "required": True,
+                "content": {
+                    "application/octet-stream": {
+                        "schema": {"type": "string", "format": "binary"}
+                    }
+                },
+            },
+        },
+    )
+    async def import_parquet(request: Request) -> ParquetImportResponse | Response:
+        if parquet_conversion.locked():
+            raise http_error(429, "Another Parquet import is in progress")
+        async with parquet_conversion:
+            content = await bounded_request_body(
+                request,
+                max_bytes=MAX_PARQUET_UPLOAD_BYTES,
+                label="Parquet upload",
+                size_error=413,
+            )
+            conversion = asyncio.create_task(run_parquet_conversion(content))
+            # The upload has ended. The next ASGI receive waits for disconnect.
+            disconnect = asyncio.create_task(request.receive())
+            try:
+                done, _ = await asyncio.wait(
+                    (conversion, disconnect), return_when=asyncio.FIRST_COMPLETED
+                )
+                if disconnect in done:
+                    disconnect.result()
+                    return Response(status_code=499)
+                return conversion.result()
+            except ParquetWorkerUnavailable as error:
+                raise http_error(
+                    status.HTTP_503_SERVICE_UNAVAILABLE, str(error)
+                ) from error
+            except ParquetImportLimit as error:
+                raise http_error(413, str(error)) from error
+            except TimeoutError as error:
+                raise http_error(
+                    422, "Parquet conversion exceeded its time limit"
+                ) from error
+            except (ValueError, OSError) as error:
+                raise http_error(422, "Could not read the Parquet file") from error
+            finally:
+                conversion.cancel()
+                disconnect.cancel()
+                await asyncio.gather(conversion, disconnect, return_exceptions=True)
 
     async def stored_project(project_id: str) -> ProjectDocument:
         return await _execution_project(projects, project_id)
@@ -348,6 +464,35 @@ def register_project_routes(
             operation = "put" if replace else "create"
             raise native_error(error, operation=operation) from error
         return ProjectDocumentResponse.from_project(project)
+
+    @app.post(
+        f"{API_PREFIX}/projects/{{project_id}}/compare",
+        response_model=ProjectComparisonResponse,
+        openapi_extra={
+            "requestBody": {
+                "required": True,
+                "content": {
+                    media: {"schema": {"type": "string", "format": "binary"}}
+                    for media in ("application/json", "application/yaml")
+                },
+            },
+        },
+    )
+    async def compare_project_file(
+        project_id: str,
+        request: Request,
+        format_name: str = Query(alias="format", pattern="^(json|yaml)$"),
+    ) -> ProjectComparisonResponse:
+        saved = await stored_project(project_id)
+        content = await bounded_request_body(request)
+        parser = import_project_json if format_name == "json" else import_project_yaml
+        try:
+            local = await run_in_threadpool(parser, content)
+        except CalcFlowError as error:
+            raise http_error(
+                422, "Could not read a valid project-v3 document"
+            ) from error
+        return await run_in_threadpool(compare_projects, saved.root, local.root)
 
     @app.get(
         f"{API_PREFIX}/projects/{{project_id}}", response_model=ProjectDocumentResponse

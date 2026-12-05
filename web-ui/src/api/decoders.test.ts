@@ -4,6 +4,7 @@ import {
   ApiContractError,
   decodeCapabilitiesResponse,
   decodeJobResponse,
+  decodeMarketValueComparison,
   decodeRunResponse,
 } from './decoders';
 
@@ -447,4 +448,13 @@ describe('job decoder', () => {
       expect(decodeJobResponse(failed)).toEqual(failed);
     }
   });
+});
+
+
+it('requires complete tables before accepting a market-value match', () => {
+  const result = { preview_id: 'preview', job_id: 'job', tables: [] };
+  expect(decodeMarketValueComparison({ ...result, status: 'incomplete' }).status)
+    .toBe('incomplete');
+  expect(() => decodeMarketValueComparison({ ...result, status: 'match' }))
+    .toThrow('expected two complete Batch and Stream tables');
 });

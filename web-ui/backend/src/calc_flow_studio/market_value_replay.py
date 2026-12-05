@@ -34,14 +34,43 @@ from calc_flow import (
     StreamRuntimeConfig,
 )
 
+from calc_flow_studio.market_value_evidence import (
+    MAX_EPOCHS,
+    MAX_PART_BYTES,
+    MAX_PARTS,
+    CommittedEpoch,
+    CommittedPart,
+    ReplayEvidence,
+)
 from calc_flow_studio.market_value_example import is_market_value_replay
 from calc_flow_studio.output_preview import _committed_parts, parquet_sinks
 
 _REPLAY_SEGMENT_SECONDS = 2.0
 
 
+class ReplayCapture:
+    def __init__(self) -> None:
+        self.eof: set[str] = set()
+        self.commits: dict[str, dict[int, CommittedEpoch]] = {}
+
+    def evidence(self, job_id: str) -> ReplayEvidence | None:
+        if len(self.eof) != 2:
+            return None
+        return ReplayEvidence(
+            job_id,
+            {
+                binding: tuple(epochs[number] for number in sorted(epochs))
+                for binding, epochs in self.commits.items()
+            },
+        )
+
+
 class _ParquetReplay:
-    def __init__(self, directory: Path) -> None:
+    def __init__(
+        self, directory: Path, binding: str, capture: ReplayCapture | None
+    ) -> None:
+        self._binding = binding
+        self._capture = capture
         parts = [part.read_bytes() for part in sorted(directory.glob("*.parquet"))]
         self._tables = tuple(pq.ParquetFile(BytesIO(part)).read() for part in parts)
         self._snapshot = sha256(
@@ -62,6 +91,8 @@ class _ParquetReplay:
         )
 
     async def open(self, cursor: Cursor | None) -> None:
+        if self._capture is not None:
+            self._capture.eof.discard(self._binding)
         if cursor is None:
             self._offset = 0
         else:
@@ -79,6 +110,8 @@ class _ParquetReplay:
 
     async def next(self) -> Data | None:
         if self._offset == len(self._tables):
+            if self._capture is not None:
+                self._capture.eof.add(self._binding)
             return None
         loop = asyncio.get_running_loop()
         await asyncio.sleep(max(0, self._next_at - loop.time()))
@@ -109,7 +142,12 @@ def _sync_directory(path: Path) -> None:
 class _ReplayParquetSink:
     """Publish the native file sink's epoch layout from a Python-owned graph."""
 
-    def __init__(self, directory: Path) -> None:
+    def __init__(
+        self, directory: Path, binding: str, capture: ReplayCapture | None
+    ) -> None:
+        self._binding = binding
+        self._capture = capture
+        self._written: list[CommittedPart] = []
         self._directory = directory
         self._staging = directory / ".staging"
         self._epoch = 0
@@ -131,15 +169,25 @@ class _ReplayParquetSink:
         stage.mkdir()
         self._epoch = epoch
         self._parts = []
+        self._written = []
         self._rows = 0
 
     async def write(self, batch: Batch) -> None:
         table = batch.to_pyarrow()
         name = f"part-{len(self._parts):04}.parquet"
-        with (self._stage(self._epoch) / name).open("xb") as output:
+        with (self._stage(self._epoch) / name).open("x+b") as output:
             pq.write_table(table, output)
             output.flush()
             os.fsync(output.fileno())
+            if self._capture is not None:
+                if len(self._written) >= MAX_PARTS or output.tell() > MAX_PART_BYTES:
+                    raise ValueError("Example output exceeds the part evidence limit")
+                output.seek(0)
+                self._written.append(
+                    CommittedPart(
+                        name, table.num_rows, sha256(output.read()).hexdigest()
+                    )
+                )
         self._parts.append(name)
         self._rows += table.num_rows
 
@@ -179,6 +227,27 @@ class _ReplayParquetSink:
             stage.rename(final)
             _sync_directory(self._staging)
             _sync_directory(self._directory)
+        if self._capture is not None:
+            commits = self._capture.commits.setdefault(self._binding, {})
+            existing = commits.get(epoch)
+            if existing is not None and written == final:
+                if rows != existing.rows or tuple(part.name for part in parts) != tuple(
+                    part.name for part in existing.parts
+                ):
+                    raise ValueError("Conflicting example commit evidence")
+                return
+            if (
+                epoch > MAX_EPOCHS
+                or self._epoch != epoch
+                or (
+                    tuple(part.name for part in self._written)
+                    != tuple(part.name for part in parts)
+                )
+            ):
+                raise ValueError("Missing or oversized example commit evidence")
+            record = CommittedEpoch(epoch, rows, tuple(self._written))
+            if commits.setdefault(epoch, record) != record:
+                raise ValueError("Conflicting example commit evidence")
 
     async def abort(self, epoch: int, pre_commit: dict | None) -> None:
         stage = self._stage(epoch)
@@ -200,7 +269,9 @@ class _ReplayParquetSink:
         pass
 
 
-def market_value_replay_runner(project_json: str) -> StreamingRunner | None:
+def market_value_replay_runner(
+    project_json: str, capture: ReplayCapture | None = None
+) -> StreamingRunner | None:
     """Use the paced host bindings only for the built-in Parquet example."""
     project = json.loads(project_json)
     if not is_market_value_replay(project):
@@ -234,7 +305,7 @@ def market_value_replay_runner(project_json: str) -> StreamingRunner | None:
         watermark = source["watermark"]
         idle_timeout = watermark.get("idle_timeout_ms")
         source_bindings[source["binding"]] = SourceBinding(
-            _ParquetReplay(Path(source["options"]["path"])),
+            _ParquetReplay(Path(source["options"]["path"]), source["binding"], capture),
             watermark_policy=BoundedOutOfOrderness(
                 watermark["column"],
                 timedelta(milliseconds=watermark["delay_ms"]),
@@ -247,7 +318,8 @@ def market_value_replay_runner(project_json: str) -> StreamingRunner | None:
     sinks = {
         sink.binding: [
             SinkBinding.transactional(
-                f"market-value-replay-{index}", _ReplayParquetSink(sink.directory)
+                f"market-value-replay-{index}",
+                _ReplayParquetSink(sink.directory, sink.binding, capture),
             )
         ]
         for index, sink in enumerate(output_targets)

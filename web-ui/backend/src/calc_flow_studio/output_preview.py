@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time
 from decimal import Decimal
 from enum import Enum
-from io import BufferedReader
+from io import BufferedReader, BytesIO
 from pathlib import Path
 from typing import Any
 
@@ -148,49 +148,63 @@ def _preview_part(
     include_schema: bool,
 ) -> tuple[pa.Schema, int]:
     with _open_regular_file(path) as file:
-        size = file.seek(-8, os.SEEK_END)
-        footer = file.read(8)
-        footer_bytes = int.from_bytes(footer[:4], "little")
-        if footer[4:] != b"PAR1" or not 0 < footer_bytes <= min(
-            size - 4, _MAX_PARQUET_FOOTER_BYTES
-        ):
-            raise ValueError("invalid or oversized Parquet footer")
-        with pq.ParquetFile(
+        return preview_parquet_part(
             file,
-            thrift_string_size_limit=_MAX_PARQUET_FOOTER_BYTES,
-            thrift_container_size_limit=_MAX_PARQUET_FOOTER_BYTES,
-            arrow_extensions_enabled=False,
-        ) as parquet:
-            schema = parquet.schema_arrow
-            if include_schema:
-                max_bytes -= _json_byte_size(schema_preview(schema))
-                if max_bytes < 0:
-                    raise ValueError("Parquet schema exceeds preview byte limit")
-            for group in range(parquet.num_row_groups):
-                if len(rows) >= max_rows or max_bytes <= 0:
-                    break
-                if (
-                    parquet.metadata.row_group(group).total_byte_size
-                    > _MAX_ROW_GROUP_BYTES
-                ):
-                    break
-                for batch in parquet.iter_batches(
-                    row_groups=[group],
-                    batch_size=min(64, max_rows - len(rows)),
-                    use_threads=False,
-                ):
-                    if batch.nbytes > _MAX_ROW_GROUP_BYTES:
+            rows,
+            max_rows=max_rows,
+            max_bytes=max_bytes,
+            include_schema=include_schema,
+        )
+
+
+def preview_parquet_part(
+    file: BufferedReader | BytesIO,
+    rows: list[JSONValue],
+    *,
+    max_rows: int,
+    max_bytes: int,
+    include_schema: bool,
+) -> tuple[pa.Schema, int]:
+    size = file.seek(-8, os.SEEK_END)
+    footer = file.read(8)
+    footer_bytes = int.from_bytes(footer[:4], "little")
+    if footer[4:] != b"PAR1" or not 0 < footer_bytes <= min(
+        size - 4, _MAX_PARQUET_FOOTER_BYTES
+    ):
+        raise ValueError("invalid or oversized Parquet footer")
+    with pq.ParquetFile(
+        file,
+        thrift_string_size_limit=_MAX_PARQUET_FOOTER_BYTES,
+        thrift_container_size_limit=_MAX_PARQUET_FOOTER_BYTES,
+        arrow_extensions_enabled=False,
+    ) as parquet:
+        schema = parquet.schema_arrow
+        if include_schema:
+            max_bytes -= _json_byte_size(schema_preview(schema))
+            if max_bytes < 0:
+                raise ValueError("Parquet schema exceeds preview byte limit")
+        for group in range(parquet.num_row_groups):
+            if len(rows) >= max_rows or max_bytes <= 0:
+                break
+            if parquet.metadata.row_group(group).total_byte_size > _MAX_ROW_GROUP_BYTES:
+                break
+            for batch in parquet.iter_batches(
+                row_groups=[group],
+                batch_size=min(64, max_rows - len(rows)),
+                use_threads=False,
+            ):
+                if batch.nbytes > _MAX_ROW_GROUP_BYTES:
+                    return schema, 0
+                for record in batch.to_pylist():
+                    row = json_safe(record)
+                    size = _json_byte_size(row) + 1
+                    if size > max_bytes:
                         return schema, 0
-                    for record in batch.to_pylist():
-                        row = json_safe(record)
-                        size = _json_byte_size(row) + 1
-                        if size > max_bytes:
-                            return schema, 0
-                        rows.append(row)
-                        max_bytes -= size
-                        if len(rows) == max_rows:
-                            return schema, max_bytes
-            return schema, max_bytes
+                    rows.append(row)
+                    max_bytes -= size
+                    if len(rows) == max_rows:
+                        return schema, max_bytes
+        return schema, max_bytes
 
 
 def _json_byte_size(value: object) -> int:

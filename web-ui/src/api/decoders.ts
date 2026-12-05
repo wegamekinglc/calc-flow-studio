@@ -722,3 +722,59 @@ export const decodeJobResponse = (value: unknown): JobResponse => {
 
 export const decodeJobList = (value: unknown): JobResponse[] =>
   arrayAt(value, 'jobs').map(decodeJobResponse);
+
+type MarketValueComparison = components['schemas']['MarketValueComparison'];
+type MarketValueComparisonRun = components['schemas']['MarketValueComparisonRun'];
+
+export const decodeMarketValueComparisonRun = (value: unknown): MarketValueComparisonRun => {
+  const run = objectAt(value, 'Comparison run');
+  return {
+    preview_id: stringAt(run.preview_id, 'Comparison run.preview_id'),
+    job_id: stringAt(run.job_id, 'Comparison run.job_id'),
+  };
+};
+
+function comparisonCentsAt(value: unknown, path: string): void {
+  if (value != null && !/^-?(0|[1-9]\d*)$/.test(stringAt(value, path))) {
+    fail(path, 'expected integer cents as a decimal string');
+  }
+}
+
+export const decodeMarketValueComparison = (value: unknown): MarketValueComparison => {
+  const path = 'Market-value comparison';
+  const result = objectAt(value, path);
+  decodeMarketValueComparisonRun(result);
+  const status = literalAt(result.status, ['pending', 'incomplete', 'match', 'different'], `${path}.status`);
+  if (result.reason != null) stringAt(result.reason, `${path}.reason`);
+  comparisonCentsAt(result.final_strategy_cents, `${path}.final_strategy_cents`);
+  const completeBindings = new Set<string>();
+  arrayAt(result.tables, `${path}.tables`).forEach((item, index) => {
+    const tablePath = `${path}.tables[${index}]`;
+    const table = objectAt(item, tablePath);
+    const binding = stringAt(table.binding, `${tablePath}.binding`);
+    const batch = booleanAt(table.batch_complete, `${tablePath}.batch_complete`);
+    const stream = booleanAt(table.stream_complete, `${tablePath}.stream_complete`);
+    if (table.reason != null) stringAt(table.reason, `${tablePath}.reason`);
+    if (batch || table.batch_rows != null) integerAt(table.batch_rows, `${tablePath}.batch_rows`);
+    if (stream || table.stream_rows != null) integerAt(table.stream_rows, `${tablePath}.stream_rows`);
+    const differences = arrayAt(table.differences, `${tablePath}.differences`);
+    if (status === 'match' && differences.length) fail(tablePath, 'matching table has differences');
+    differences.forEach((entry, index) => {
+      const entryPath = `${tablePath}.differences[${index}]`;
+      const difference = objectAt(entry, entryPath);
+      stringArrayAt(difference.key, null, `${entryPath}.key`);
+      literalAt(difference.change, ['missing', 'extra', 'duplicate', 'amount'], `${entryPath}.change`);
+      if (difference.side != null) literalAt(difference.side, ['batch', 'stream'], `${entryPath}.side`);
+      comparisonCentsAt(difference.batch_cents, `${entryPath}.batch_cents`);
+      comparisonCentsAt(difference.stream_cents, `${entryPath}.stream_cents`);
+    });
+    if (batch && stream) completeBindings.add(binding);
+  });
+  if (status === 'match' || status === 'different') {
+    if (!completeBindings.has('contract_market_value.output')
+        || !completeBindings.has('strategy_market_value.output')) {
+      fail(path, 'expected two complete Batch and Stream tables');
+    }
+  }
+  return result as MarketValueComparison;
+};

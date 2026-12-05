@@ -1253,6 +1253,217 @@
         "title": "LazyBuiltinWorkerRegistration",
         "type": "object"
       },
+      "MarketValueComparison": {
+        "additionalProperties": false,
+        "properties": {
+          "final_strategy_cents": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Final Strategy Cents"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "preview_id": {
+            "title": "Preview Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "incomplete",
+              "match",
+              "different"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "tables": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/MarketValueTable"
+            },
+            "title": "Tables",
+            "type": "array"
+          }
+        },
+        "required": [
+          "preview_id",
+          "job_id",
+          "status"
+        ],
+        "title": "MarketValueComparison",
+        "type": "object"
+      },
+      "MarketValueComparisonRun": {
+        "additionalProperties": false,
+        "properties": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "preview_id": {
+            "title": "Preview Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "preview_id",
+          "job_id"
+        ],
+        "title": "MarketValueComparisonRun",
+        "type": "object"
+      },
+      "MarketValueDifference": {
+        "additionalProperties": false,
+        "properties": {
+          "batch_cents": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Cents"
+          },
+          "change": {
+            "enum": [
+              "missing",
+              "extra",
+              "duplicate",
+              "amount"
+            ],
+            "title": "Change",
+            "type": "string"
+          },
+          "key": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Key",
+            "type": "array"
+          },
+          "side": {
+            "anyOf": [
+              {
+                "enum": [
+                  "batch",
+                  "stream"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Side"
+          },
+          "stream_cents": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stream Cents"
+          }
+        },
+        "required": [
+          "key",
+          "change"
+        ],
+        "title": "MarketValueDifference",
+        "type": "object"
+      },
+      "MarketValueTable": {
+        "additionalProperties": false,
+        "properties": {
+          "batch_complete": {
+            "title": "Batch Complete",
+            "type": "boolean"
+          },
+          "batch_rows": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Rows"
+          },
+          "binding": {
+            "title": "Binding",
+            "type": "string"
+          },
+          "differences": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/MarketValueDifference"
+            },
+            "title": "Differences",
+            "type": "array"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "stream_complete": {
+            "title": "Stream Complete",
+            "type": "boolean"
+          },
+          "stream_rows": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stream Rows"
+          }
+        },
+        "required": [
+          "binding",
+          "batch_complete",
+          "stream_complete",
+          "batch_rows",
+          "stream_rows"
+        ],
+        "title": "MarketValueTable",
+        "type": "object"
+      },
       "NodeTimingPreview": {
         "additionalProperties": false,
         "properties": {
@@ -1435,6 +1646,89 @@
             "$ref": "#/components/schemas/ArrayOutputPreview"
           }
         ]
+      },
+      "ParquetColumn": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "nullable": {
+            "title": "Nullable",
+            "type": "boolean"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "nullable"
+        ],
+        "title": "ParquetColumn",
+        "type": "object"
+      },
+      "ParquetImportErrorResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ParquetImportErrorResponse",
+        "type": "object"
+      },
+      "ParquetImportResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "title": "Data",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "schema_fields": {
+            "items": {
+              "$ref": "#/components/schemas/ParquetColumn"
+            },
+            "title": "Schema Fields",
+            "type": "array"
+          },
+          "total_rows": {
+            "title": "Total Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "schema_fields",
+          "rows",
+          "total_rows",
+          "data"
+        ],
+        "title": "ParquetImportResponse",
+        "type": "object"
       },
       "PendingJobResponse": {
         "additionalProperties": false,
@@ -1671,6 +1965,28 @@
           "outputRows"
         ],
         "title": "PreviewLimitsResponse",
+        "type": "object"
+      },
+      "ProjectComparisonResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "differences": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectDifference"
+            },
+            "title": "Differences",
+            "type": "array"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "differences",
+          "truncated"
+        ],
+        "title": "ProjectComparisonResponse",
         "type": "object"
       },
       "ProjectCreateRequest": {
@@ -6283,6 +6599,59 @@
           "graph"
         ],
         "title": "Calc Flow Project V3",
+        "type": "object"
+      },
+      "ProjectDifference": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          },
+          "change": {
+            "enum": [
+              "added",
+              "removed",
+              "changed"
+            ],
+            "title": "Change",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "redacted": {
+            "title": "Redacted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "change",
+          "redacted",
+          "before",
+          "after"
+        ],
+        "title": "ProjectDifference",
         "type": "object"
       },
       "ProjectDocument": {
@@ -12476,6 +12845,45 @@
         "summary": "Get Catalog"
       }
     },
+    "/api/v3/data-sources/parquet": {
+      "post": {
+        "operationId": "import_parquet_api_v3_data_sources_parquet_post",
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParquetImportResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParquetImportErrorResponse"
+                }
+              }
+            },
+            "description": "Converter memory limit could not be installed"
+          }
+        },
+        "summary": "Import Parquet"
+      }
+    },
     "/api/v3/examples/strategy-market-value": {
       "get": {
         "operationId": "load_strategy_market_value_example_api_v3_examples_strategy_market_value_get",
@@ -12517,6 +12925,24 @@
           }
         },
         "summary": "Load Strategy Market Value Example"
+      }
+    },
+    "/api/v3/examples/strategy-market-value/comparison": {
+      "post": {
+        "operationId": "start_strategy_market_value_comparison_api_v3_examples_strategy_market_value_comparison_post",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketValueComparisonRun"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Start Strategy Market Value Comparison"
       }
     },
     "/api/v3/examples/strategy-market-value/python": {
@@ -12766,6 +13192,45 @@
           }
         },
         "summary": "Get Job Events"
+      }
+    },
+    "/api/v3/jobs/{job_id}/market-value-comparison": {
+      "get": {
+        "operationId": "market_value_comparison_api_v3_jobs__job_id__market_value_comparison_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketValueComparison"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Market Value Comparison"
       }
     },
     "/api/v3/jobs/{job_id}/outputs": {
@@ -13182,6 +13647,72 @@
           }
         },
         "summary": "Put Project"
+      }
+    },
+    "/api/v3/projects/{project_id}/compare": {
+      "post": {
+        "operationId": "compare_project_file_api_v3_projects__project_id__compare_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": true,
+            "schema": {
+              "pattern": "^(json|yaml)$",
+              "title": "Format",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "application/yaml": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectComparisonResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Compare Project File"
       }
     },
     "/api/v3/projects/{project_id}/export": {

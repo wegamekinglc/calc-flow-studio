@@ -39,11 +39,20 @@ from pydantic import ValidationError
 
 from calc_flow_studio.asof_metrics import stream_asof_progress
 from calc_flow_studio.late_output import supported_late_operators
+from calc_flow_studio.market_value_comparison import (
+    MarketValueComparison,
+    MarketValueComparisonRun,
+    compare_market_values,
+)
+from calc_flow_studio.market_value_evidence import ReplayEvidence, verify_replay_outputs
 from calc_flow_studio.market_value_example import (
     is_market_value_replay,
     isolate_market_value_outputs,
 )
-from calc_flow_studio.market_value_replay import market_value_replay_runner
+from calc_flow_studio.market_value_replay import (
+    ReplayCapture,
+    market_value_replay_runner,
+)
 from calc_flow_studio.models import (
     CapabilitiesResponse,
     JobResponse,
@@ -1154,6 +1163,8 @@ class _JobHandle:
     created_at: datetime
     work_directory: Path
     parquet_sinks: tuple[ParquetSink, ...]
+    comparison_preview_id: str | None = None
+    replay_evidence: ReplayEvidence | None = None
     completed_epoch: int = 0
     started_at: datetime | None = None
     finished_at: datetime | None = None
@@ -1287,8 +1298,11 @@ def _execute_continuous_worker(
     project_json: str,
     commands: _JobCommands,
     output_queue: Any,
+    evidence_job_id: str | None = None,
 ) -> None:
-    asyncio.run(_run_continuous_worker(project_json, commands, output_queue))
+    asyncio.run(
+        _run_continuous_worker(project_json, commands, output_queue, evidence_job_id)
+    )
 
 
 async def _launch_continuous_job(
@@ -1352,12 +1366,18 @@ async def _observe_continuous_job(
 
 
 async def _run_continuous_worker(
-    project_json: str, commands: _JobCommands, output_queue: Any
+    project_json: str,
+    commands: _JobCommands,
+    output_queue: Any,
+    evidence_job_id: str | None = None,
 ) -> None:
     job = None
     try:
-        runner = market_value_replay_runner(project_json)
+        capture = ReplayCapture() if evidence_job_id is not None else None
+        runner = market_value_replay_runner(project_json, capture)
         if runner is None:
+            if capture is not None:
+                raise ValueError("Preset comparison requires the managed replay runner")
             plan = Runtime().compile_stream_project(project_json)
             runner = StreamingRunner(plan)
         job = await _launch_continuous_job(runner, commands)
@@ -1368,7 +1388,10 @@ async def _run_continuous_worker(
             return
         output_queue.put({"kind": "state", "state": "running"})
         outcome = await _observe_continuous_job(job, commands, output_queue)
-        output_queue.put(_continuous_terminal_event(outcome))
+        terminal = _continuous_terminal_event(outcome)
+        if outcome.state == "completed" and capture is not None and evidence_job_id:
+            terminal["evidence"] = capture.evidence(evidence_job_id)
+        output_queue.put(terminal)
     except BaseException as error:
         if job is not None:
             with suppress(BaseException):
@@ -1601,7 +1624,9 @@ class RunManager:
 
     # Submission is one resource-acquisition transaction; validation, queue
     # creation, process start, registration, and rollback remain co-located.
-    def submit_job(self, project: ProjectDocument) -> JobResponse:
+    def submit_job(
+        self, project: ProjectDocument, *, comparison_preview_id: str | None = None
+    ) -> JobResponse:
         # #lizard forgives
         root = project.root
         runtime = root.get("runtime")
@@ -1646,6 +1671,7 @@ class RunManager:
                 created_at=datetime.now(UTC),
                 work_directory=work_directory,
                 parquet_sinks=preview_sinks,
+                comparison_preview_id=comparison_preview_id,
             )
             self._jobs[job_id] = handle
             self._job_event(handle, "state", "Job accepted", state="pending")
@@ -1671,6 +1697,7 @@ class RunManager:
             project_json = json.dumps(
                 document, allow_nan=False, separators=(",", ":"), sort_keys=True
             )
+            evidence_args = (job_id,) if comparison_preview_id else ()
             if self._use_processes:
                 assert self._process_context is not None
                 commands = _JobCommands(
@@ -1680,7 +1707,7 @@ class RunManager:
                 output_queue = self._process_context.Queue(maxsize=64)
                 worker = self._process_context.Process(
                     target=_execute_continuous_worker,
-                    args=(project_json, commands, output_queue),
+                    args=(project_json, commands, output_queue, *evidence_args),
                     daemon=True,
                     name=f"calc-flow-job-{job_id[:8]}",
                 )
@@ -1689,7 +1716,7 @@ class RunManager:
                 output_queue = queue.Queue(maxsize=64)
                 worker = Thread(
                     target=_execute_continuous_worker,
-                    args=(project_json, commands, output_queue),
+                    args=(project_json, commands, output_queue, *evidence_args),
                     daemon=True,
                     name=f"calc-flow-job-{job_id[:8]}",
                 )
@@ -1747,6 +1774,48 @@ class RunManager:
         with self._lock:
             self._require_job(job_id)
         return outputs
+
+    def get_market_value_comparison(self, job_id: str) -> MarketValueComparison:
+        with self._lock:
+            job = self._require_job(job_id)
+            preview_id = job.comparison_preview_id
+            if preview_id is None:
+                raise KeyError("Market-value comparison not found")
+            ids = MarketValueComparisonRun(preview_id=preview_id, job_id=job_id)
+            batch = self._runs.get(preview_id)
+            if batch is None:
+                return MarketValueComparison(
+                    **ids.model_dump(),
+                    status="incomplete",
+                    reason="Batch preview expired",
+                )
+            if job.status in ACTIVE_STATUSES or batch.status in ACTIVE_STATUSES:
+                return MarketValueComparison(**ids.model_dump(), status="pending")
+            if (
+                job.status is not RunStatus.COMPLETED
+                or batch.status is not RunStatus.COMPLETED
+            ):
+                return MarketValueComparison(
+                    **ids.model_dump(),
+                    status="incomplete",
+                    reason=f"Batch {batch.status.value}. Stream {job.status.value}.",
+                )
+            result = batch.result
+            evidence, sinks, epoch = (
+                job.replay_evidence,
+                job.parquet_sinks,
+                job.completed_epoch,
+            )
+
+        batch_rows = {
+            binding: table.rows
+            for binding, table in (result.outputs.items() if result else ())
+            if isinstance(table, TableOutputPreview)
+            and not table.truncated
+            and len(table.rows) == table.total_rows
+        }
+        stream_rows, errors = verify_replay_outputs(sinks, evidence, epoch)
+        return compare_market_values(ids, batch_rows, stream_rows, errors)
 
     def events(self, run_id: str) -> tuple[RunEvent, ...]:
         with self._lock:
@@ -2179,6 +2248,13 @@ class RunManager:
                     }.get(native_state, RunStatus.FAILED)
                     cause = str(message.get("cause", native_state))[:4000]
                     error = str(message.get("error", cause))[:4000]
+                    evidence = message.get("evidence")
+                    if (
+                        terminal is RunStatus.COMPLETED
+                        and isinstance(evidence, ReplayEvidence)
+                        and evidence.job_id == job_id
+                    ):
+                        handle.replay_evidence = evidence
                     outcome = (terminal, error, message.get("reason_code"))
                 else:
                     outcome = (

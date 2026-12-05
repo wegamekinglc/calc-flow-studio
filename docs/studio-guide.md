@@ -248,3 +248,30 @@ the [core design](https://github.com/wegamekinglc/calc-flow/blob/main/docs/desig
 for runtime ownership.
 
 Next: [Studio API reference](../web-ui/backend/README.md).
+
+### Importing a local Parquet table
+
+In a Batch data-source card, choose **Import Parquet**, review the column
+types and sample rows, and confirm the graph input name. **Cancel** leaves the
+draft unchanged. Confirming embeds the full table as Arrow IPC, including its
+types and nulls. **Save** persists it, and project exports include the data.
+Uploads are limited to 4 MiB, decoded data to 16 MiB, and Arrow IPC to 6 MiB
+before base64 encoding. A separate converter applies an OS memory limit before
+reading the upload and stops after 15 seconds or when the upload request
+disconnects. If the converter cannot install the limit, the import fails.
+
+### Comparing a saved project with a file
+
+Select a saved project and choose **Compare project file** to review a local
+project-v3 JSON or YAML file. The dialog compares against the saved copy.
+Embedded data and sensitive configuration display change status only. The
+dialog shows up to 100 differences and flags partial results.
+
+### Comparing the SQL example in Batch and Stream
+
+Choose **Load example → Compare Batch and Stream → Run comparison**. Studio runs
+both presets from the same build and reports missing, extra, or duplicate
+valuation keys and differences in cents. The bundled example produces eight
+contract rows and four strategy rows, ending at 33,000 cents. The comparison
+reports **Results incomplete** if either Batch table is truncated or if any
+committed Stream epoch or Parquet part cannot be verified.
