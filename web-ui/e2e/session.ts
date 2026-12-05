@@ -1,6 +1,6 @@
 import type { APIRequestContext, APIResponse } from '@playwright/test';
 
-const sessionUrl = 'http://127.0.0.1:8765/api/v3/session';
+const sessionUrl = `${process.env.STUDIO_E2E_API_URL ?? 'http://127.0.0.1:8765/api/v3'}/session`;
 
 async function launchTokenHeaders(
   request: APIRequestContext,

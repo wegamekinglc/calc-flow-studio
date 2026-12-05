@@ -55,6 +55,10 @@ from calc_flow_studio.parquet_import import (
     ParquetImportResponse,
     run_parquet_conversion,
 )
+from calc_flow_studio.project_comparison import (
+    ProjectComparisonResponse,
+    compare_projects,
+)
 from calc_flow_studio.run_manager import (
     CapabilitySnapshotError,
     RunManagerError,
@@ -391,6 +395,35 @@ def register_project_routes(
             operation = "put" if replace else "create"
             raise native_error(error, operation=operation) from error
         return ProjectDocumentResponse.from_project(project)
+
+    @app.post(
+        f"{API_PREFIX}/projects/{{project_id}}/compare",
+        response_model=ProjectComparisonResponse,
+        openapi_extra={
+            "requestBody": {
+                "required": True,
+                "content": {
+                    media: {"schema": {"type": "string", "format": "binary"}}
+                    for media in ("application/json", "application/yaml")
+                },
+            },
+        },
+    )
+    async def compare_project_file(
+        project_id: str,
+        request: Request,
+        format_name: str = Query(alias="format", pattern="^(json|yaml)$"),
+    ) -> ProjectComparisonResponse:
+        saved = await stored_project(project_id)
+        content = await bounded_request_body(request)
+        parser = import_project_json if format_name == "json" else import_project_yaml
+        try:
+            local = await run_in_threadpool(parser, content)
+        except CalcFlowError as error:
+            raise http_error(
+                422, "Could not read a valid project-v3 document"
+            ) from error
+        return await run_in_threadpool(compare_projects, saved.root, local.root)
 
     @app.get(
         f"{API_PREFIX}/projects/{{project_id}}", response_model=ProjectDocumentResponse

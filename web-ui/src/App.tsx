@@ -983,6 +983,7 @@ export default function App() {
         <div className="topbar-actions">
           <ProjectActions
             persisted={persisted}
+            compareProjectId={persisted ? project.id : undefined}
             busy={busy}
             examplesReady={!initializing}
             onNew={newProject}

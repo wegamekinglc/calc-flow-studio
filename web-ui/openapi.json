@@ -1742,6 +1742,28 @@
         "title": "PreviewLimitsResponse",
         "type": "object"
       },
+      "ProjectComparisonResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "differences": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectDifference"
+            },
+            "title": "Differences",
+            "type": "array"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "differences",
+          "truncated"
+        ],
+        "title": "ProjectComparisonResponse",
+        "type": "object"
+      },
       "ProjectCreateRequest": {
         "$defs": {
           "AggregateFunction": {
@@ -6352,6 +6374,59 @@
           "graph"
         ],
         "title": "Calc Flow Project V3",
+        "type": "object"
+      },
+      "ProjectDifference": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          },
+          "change": {
+            "enum": [
+              "added",
+              "removed",
+              "changed"
+            ],
+            "title": "Change",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "redacted": {
+            "title": "Redacted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "change",
+          "redacted",
+          "before",
+          "after"
+        ],
+        "title": "ProjectDifference",
         "type": "object"
       },
       "ProjectDocument": {
@@ -13280,6 +13355,72 @@
           }
         },
         "summary": "Put Project"
+      }
+    },
+    "/api/v3/projects/{project_id}/compare": {
+      "post": {
+        "operationId": "compare_project_file_api_v3_projects__project_id__compare_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": true,
+            "schema": {
+              "pattern": "^(json|yaml)$",
+              "title": "Format",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "application/yaml": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectComparisonResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Compare Project File"
       }
     },
     "/api/v3/projects/{project_id}/export": {

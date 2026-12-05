@@ -257,3 +257,10 @@ draft unchanged. Confirming embeds the full table as Arrow IPC, including its
 types and nulls. **Save** persists it, and project exports include the data.
 Uploads are limited to 4 MiB, decoded data to 16 MiB, and Arrow IPC to 6 MiB
 before base64 encoding. A separate converter stops after 15 seconds.
+
+### Comparing a saved project with a file
+
+Select a saved project and choose **Compare project file** to review a local
+project-v3 JSON or YAML file. The dialog compares against the saved copy.
+Embedded data and sensitive configuration display change status only. The
+dialog shows up to 100 differences and flags partial results.

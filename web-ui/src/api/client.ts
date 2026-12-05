@@ -213,6 +213,17 @@ export const api = {
         body: document,
       },
     ),
+  compareProject: (id: string, file: File, format: 'json' | 'yaml', signal: AbortSignal) =>
+    request<components['schemas']['ProjectComparisonResponse']>(
+      `${API_PREFIX}/projects/${pathId(id)}/compare?format=${format}`,
+      null,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': format === 'json' ? 'application/json' : 'application/yaml' },
+        body: file,
+        signal,
+      },
+    ),
   exportProject: (id: string, format: 'json' | 'yaml') =>
     requestText(`${API_PREFIX}/projects/${pathId(id)}/export?format=${format}`),
   validateProject: (id: string, project?: ProjectDocument) =>
