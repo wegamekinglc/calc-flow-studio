@@ -19,13 +19,18 @@ from calc_flow_studio.run_manager import RunManager
 
 def test_parquet_import_preserves_arrow_values_and_bounds_requests(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # The converter inherits this setting, so it must use the installed tzdata
+    # package even when the host has a system time zone database.
+    monkeypatch.setenv("PYTHONTZPATH", "")
+    timestamps = [datetime(2026, 1, 1, tzinfo=UTC)] * 12
     table = pa.table(
         {
             "value_测试": pa.array([2**53 + 1, None, *range(10)], type=pa.int64()),
-            "ts": pa.array(
-                [datetime(2026, 1, 1, tzinfo=UTC)] * 12,
-                type=pa.timestamp("us", tz="UTC"),
+            "ts": pa.array(timestamps, type=pa.timestamp("us", tz="UTC")),
+            "ts_ny": pa.array(
+                timestamps, type=pa.timestamp("us", tz="America/New_York")
             ),
         }
     )
@@ -43,6 +48,10 @@ def test_parquet_import_preserves_arrow_values_and_bounds_requests(
         assert result["schema_fields"][0]["name"] == "value_测试"
         assert result["rows"][0][0] == str(2**53 + 1)
         assert result["rows"][1][0] is None
+        assert result["rows"][0][1:] == [
+            "2026-01-01 00:00:00+00:00",
+            "2025-12-31 19:00:00-05:00",
+        ]
         assert result["total_rows"] == 12
         assert len(result["rows"]) < 12
         with pa.ipc.open_file(b64decode(result["data"])) as reader:
