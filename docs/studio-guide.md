@@ -264,3 +264,12 @@ Select a saved project and choose **Compare project file** to review a local
 project-v3 JSON or YAML file. The dialog compares against the saved copy.
 Embedded data and sensitive configuration display change status only. The
 dialog shows up to 100 differences and flags partial results.
+
+### Comparing the SQL example in Batch and Stream
+
+Choose **Load example → Compare Batch and Stream → Run comparison**. Studio runs
+both presets from the same build and reports missing, extra, or duplicate
+valuation keys and differences in cents. The bundled example produces eight
+contract rows and four strategy rows, ending at 33,000 cents. The comparison
+reports **Results incomplete** if either Batch table is truncated or if any
+committed Stream epoch or Parquet part cannot be verified.

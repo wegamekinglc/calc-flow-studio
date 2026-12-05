@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from 'react';
 
+import { MarketValueComparisonDialog } from './MarketValueComparisonDialog';
 import { ProjectComparisonDialog } from './ProjectComparisonDialog';
 
 interface ProjectActionsProps {
@@ -27,6 +28,7 @@ export function ProjectActions({
 }: ProjectActionsProps) {
   const [importKey, setImportKey] = useState(0);
   const [comparison, setComparison] = useState<{ projectId: string; file: File } | null>(null);
+  const [marketComparisonOpen, setMarketComparisonOpen] = useState(false);
   const examples = useRef<HTMLDialogElement>(null);
   const examplesTitle = useId();
 
@@ -77,9 +79,18 @@ export function ProjectActions({
           <button className="ghost-button" type="button" onClick={() => loadExample('stream')}>
             Strategy market value · Streaming
           </button>
+          <button className="ghost-button" type="button" onClick={() => {
+            closeExamples();
+            setMarketComparisonOpen(true);
+          }}>
+            Compare Batch and Stream
+          </button>
         </div>
         <button className="text-button" type="button" onClick={closeExamples}>Cancel</button>
       </dialog>
+      {marketComparisonOpen && (
+        <MarketValueComparisonDialog onClose={() => setMarketComparisonOpen(false)} />
+      )}
       <label className="ghost-button file-button topbar-control">
         Import
         <input

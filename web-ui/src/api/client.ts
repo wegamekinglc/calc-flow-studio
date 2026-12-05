@@ -15,6 +15,8 @@ import {
   decodeJobList,
   decodeJobOutputsResponse,
   decodeJobResponse,
+  decodeMarketValueComparison,
+  decodeMarketValueComparisonRun,
   decodeRunResponse,
   decodeValidationReport,
 } from './decoders';
@@ -164,6 +166,15 @@ export const api = {
     null,
     { cache: 'no-store' },
   ),
+  startMarketValueComparison: () => request<components['schemas']['MarketValueComparisonRun']>(
+    `${API_PREFIX}/examples/strategy-market-value/comparison`, decodeMarketValueComparisonRun, { method: 'POST' },
+  ),
+  marketValueComparison: (jobId: string, signal: AbortSignal) =>
+    request<components['schemas']['MarketValueComparison']>(
+      `${API_PREFIX}/jobs/${pathId(jobId)}/market-value-comparison`,
+      decodeMarketValueComparison,
+      { signal, cache: 'no-store' },
+    ),
   marketValuePython: (signal?: AbortSignal) => request<{ source: string }>(
     `${API_PREFIX}/examples/strategy-market-value/python`,
     null,

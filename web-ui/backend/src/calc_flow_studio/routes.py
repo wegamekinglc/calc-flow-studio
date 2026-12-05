@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator
+from contextlib import suppress
 from pathlib import Path
 from time import monotonic
 from typing import Literal, Protocol
@@ -28,6 +29,10 @@ from pydantic import TypeAdapter, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from calc_flow_studio.late_output import project_late_issues
+from calc_flow_studio.market_value_comparison import (
+    MarketValueComparison,
+    MarketValueComparisonRun,
+)
 from calc_flow_studio.market_value_example import market_value_example
 from calc_flow_studio.market_value_python import market_value_python_source
 from calc_flow_studio.models import (
@@ -119,7 +124,11 @@ class RunManagerProtocol(Protocol):
 
     def cancel(self, run_id: str) -> RunResponse: ...
 
-    def submit_job(self, project: ProjectDocument) -> JobResponse: ...
+    def submit_job(
+        self, project: ProjectDocument, *, comparison_preview_id: str | None = None
+    ) -> JobResponse: ...
+
+    def get_market_value_comparison(self, job_id: str) -> MarketValueComparison: ...
 
     def get_job(self, job_id: str) -> JobResponse: ...
 
@@ -262,7 +271,9 @@ class PythonExampleSource(StrictModel):
     source: str
 
 
-def register_example_routes(app: FastAPI, output_directory: Path) -> None:
+def register_example_routes(
+    app: FastAPI, output_directory: Path, run_manager: RunManagerProtocol
+) -> None:
     @app.get(
         f"{API_PREFIX}/examples/strategy-market-value",
         response_model=ProjectDocumentResponse,
@@ -278,6 +289,39 @@ def register_example_routes(app: FastAPI, output_directory: Path) -> None:
     @app.get(f"{API_PREFIX}/examples/strategy-market-value/python")
     def load_strategy_market_value_python() -> PythonExampleSource:
         return PythonExampleSource(source=market_value_python_source())
+
+    @app.post(
+        f"{API_PREFIX}/examples/strategy-market-value/comparison",
+        response_model=MarketValueComparisonRun,
+        status_code=status.HTTP_202_ACCEPTED,
+    )
+    def start_strategy_market_value_comparison() -> MarketValueComparisonRun:
+        batch = market_value_example("batch", output_directory)
+        stream = market_value_example("stream", output_directory)
+        preview = None
+        try:
+            preview = run_manager.submit(batch, RunRequest())
+            job = run_manager.submit_job(stream, comparison_preview_id=preview.id)
+        except (CalcFlowError, RuntimeError, ValueError) as error:
+            if preview is not None:
+                with suppress(KeyError):
+                    run_manager.cancel(preview.id)
+            raise http_error(422, str(error)) from error
+        return MarketValueComparisonRun(preview_id=preview.id, job_id=job.id)
+
+    @app.get(
+        f"{API_PREFIX}/jobs/{{job_id}}/market-value-comparison",
+        response_model=MarketValueComparison,
+    )
+    def market_value_comparison(
+        job_id: str, response: Response
+    ) -> MarketValueComparison:
+        try:
+            comparison = run_manager.get_market_value_comparison(job_id)
+        except KeyError as error:
+            raise http_error(404, "Market-value comparison not found") from error
+        response.headers["Cache-Control"] = "no-store"
+        return comparison
 
 
 async def _execution_project(

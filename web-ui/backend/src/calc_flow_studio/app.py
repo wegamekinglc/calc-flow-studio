@@ -213,7 +213,7 @@ def create_app(
         app, selected_runtime if isinstance(selected_runtime, Runtime) else Runtime()
     )
     register_python_authoring_routes(app)
-    register_example_routes(app, Path(example_output_directory))
+    register_example_routes(app, Path(example_output_directory), selected_run_manager)
     register_project_routes(app, projects, selected_runtime)
     register_preview_routes(app, projects, selected_run_manager, selected_runtime)
     register_job_routes(app, projects, selected_run_manager, selected_runtime)

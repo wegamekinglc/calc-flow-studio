@@ -72,6 +72,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v3/examples/strategy-market-value/comparison": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start Strategy Market Value Comparison */
+        post: operations["start_strategy_market_value_comparison_api_v3_examples_strategy_market_value_comparison_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v3/examples/strategy-market-value/python": {
         parameters: {
             query?: never;
@@ -167,6 +184,23 @@ export interface paths {
         };
         /** Get Job Events */
         get: operations["get_job_events_api_v3_jobs__job_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v3/jobs/{job_id}/market-value-comparison": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Market Value Comparison */
+        get: operations["market_value_comparison_api_v3_jobs__job_id__market_value_comparison_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -950,6 +984,70 @@ export interface components {
             registrationKind: "provider" | "dataFusionScalar";
             /** Version */
             version: string;
+        };
+        /** MarketValueComparison */
+        MarketValueComparison: {
+            /** Final Strategy Cents */
+            final_strategy_cents?: string | null;
+            /** Job Id */
+            job_id: string;
+            /** Preview Id */
+            preview_id: string;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "incomplete" | "match" | "different";
+            /**
+             * Tables
+             * @default []
+             */
+            tables: components["schemas"]["MarketValueTable"][];
+        };
+        /** MarketValueComparisonRun */
+        MarketValueComparisonRun: {
+            /** Job Id */
+            job_id: string;
+            /** Preview Id */
+            preview_id: string;
+        };
+        /** MarketValueDifference */
+        MarketValueDifference: {
+            /** Batch Cents */
+            batch_cents?: string | null;
+            /**
+             * Change
+             * @enum {string}
+             */
+            change: "missing" | "extra" | "duplicate" | "amount";
+            /** Key */
+            key: string[];
+            /** Side */
+            side?: ("batch" | "stream") | null;
+            /** Stream Cents */
+            stream_cents?: string | null;
+        };
+        /** MarketValueTable */
+        MarketValueTable: {
+            /** Batch Complete */
+            batch_complete: boolean;
+            /** Batch Rows */
+            batch_rows: number | null;
+            /** Binding */
+            binding: string;
+            /**
+             * Differences
+             * @default []
+             */
+            differences: components["schemas"]["MarketValueDifference"][];
+            /** Reason */
+            reason?: string | null;
+            /** Stream Complete */
+            stream_complete: boolean;
+            /** Stream Rows */
+            stream_rows: number | null;
         };
         /** NodeTimingPreview */
         NodeTimingPreview: {
@@ -5454,6 +5552,26 @@ export interface operations {
             };
         };
     };
+    start_strategy_market_value_comparison_api_v3_examples_strategy_market_value_comparison_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarketValueComparisonRun"];
+                };
+            };
+        };
+    };
     load_strategy_market_value_python_api_v3_examples_strategy_market_value_python_get: {
         parameters: {
             query?: never;
@@ -5640,6 +5758,37 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": components["schemas"]["RunEvent"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    market_value_comparison_api_v3_jobs__job_id__market_value_comparison_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarketValueComparison"];
                 };
             };
             /** @description Validation Error */
