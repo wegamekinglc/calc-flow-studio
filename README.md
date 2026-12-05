@@ -5,6 +5,21 @@ Calc Flow Studio is the local FastAPI and React companion application for
 batch-preview and continuous-job APIs under `/api/v3` together with the browser client for
 editing, validating, previewing, and running Calc Flow projects locally.
 
+## Install a release
+
+Install and start the published Studio package with uv and Python 3.13 or newer.
+The wheel bundles the React client and example data.
+
+```bash
+uv tool install --python 3.13 calc-flow-studio
+calc-flow-web
+```
+
+Open `http://127.0.0.1:8765`. Start Studio from the directory where you want to
+store its projects, checkpoints, and example outputs. See the
+[release procedure](docs/release.md) for building a wheel from source or
+publishing a new version.
+
 ## Layout
 
 - `web-ui/backend/` — the `calc-flow-studio` Python package (FastAPI backend).

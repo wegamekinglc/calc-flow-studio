@@ -170,68 +170,20 @@ jobs:
           cache-dependency-path: web-ui/package-lock.json
       - name: Build studio wheel
         run: |
+          python web-ui/scripts/verify_release_version.py
           npm --prefix web-ui ci
           npm --prefix web-ui run build
           uv build --project web-ui/backend --wheel --out-dir dist
-      - name: Install and inspect the Studio wheel
+      - name: Install and smoke-test the Studio wheel
         run: |
           wheel_env="$RUNNER_TEMP/calc-flow-studio-wheel"
           uv venv --python 3.13 "$wheel_env"
           uv pip install --python "$wheel_env/bin/python" --only-binary calc-flow-python \
-            --constraint web-ui/api-schema-constraints.txt \
-            dist/calc_flow_studio-*.whl packaging
+            --constraint web-ui/api-schema-constraints.txt dist/*.whl httpx2 packaging
           test -x "$wheel_env/bin/calc-flow-web"
-          "$wheel_env/bin/python" - <<'PY'
-          import tomllib
-          from importlib.metadata import requires, version
-          from pathlib import Path
-          from tempfile import TemporaryDirectory
-
-          import calc_flow
-          import calc_flow_studio
-          from calc_flow_studio.market_value_example import market_value_example
-          from calc_flow_studio.market_value_python import market_value_python_source
-          from packaging.requirements import Requirement
-
-          with TemporaryDirectory() as directory:
-              root = Path(directory)
-              app = calc_flow_studio.create_app(
-                  project_directory=root / "projects",
-                  checkpoint_directory=root / "checkpoints",
-              )
-              routes = {route.path: route for route in app.routes if hasattr(route, "path")}
-              assert {
-                  "/api/v3/catalog", "/api/v3/projects", "/api/v3/previews",
-                  "/api/v3/jobs", "/api/v3/examples/strategy-market-value",
-                  "/api/v3/examples/strategy-market-value/python",
-                  "/api/v3/python/check", "/api/v3/python/compile", "/api/v3/sql/check",
-              } <= app.openapi()["paths"].keys()
-              compile(market_value_python_source(), "market_value.py", "exec")
-              for mode in ("batch", "stream"):
-                  example = market_value_example(mode, root / "output")
-                  report = calc_flow.Runtime().validation_report(example.canonical_json())
-                  assert report["valid"], report
-                  for source in example.root["sources"]:
-                      assert list(Path(source["options"]["path"]).glob("*.parquet"))
-          assert "/" in routes
-          assert "/assets" in routes
-          assert not hasattr(calc_flow, "web")
-          with Path("web-ui/backend/pyproject.toml").open("rb") as stream:
-              project = tomllib.load(stream)["project"]
-          assert version("calc-flow-studio") == project["version"]
-          expected_core = next(
-              Requirement(item) for item in project["dependencies"]
-              if Requirement(item).name == "calc-flow-python"
-          )
-          core_requirements = requires("calc-flow-python") or []
-          studio_requirements = requires("calc-flow-studio") or []
-          assert not any("fastapi" in item.lower() for item in core_requirements)
-          assert not any("uvicorn" in item.lower() for item in core_requirements)
-          assert expected_core in [Requirement(item) for item in studio_requirements]
-          assert version("calc-flow-python") in expected_core.specifier
-          index = routes["/"].endpoint()
-          assert Path(index.path).is_file()
-          PY
+          script="$PWD/web-ui/scripts/verify_installed_wheel.py"
+          cd "$RUNNER_TEMP"
+          "$wheel_env/bin/python" "$script"
       - name: Upload release artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
