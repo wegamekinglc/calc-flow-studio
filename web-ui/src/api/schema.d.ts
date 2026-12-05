@@ -906,6 +906,14 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /**
+         * HttpErrorResponse
+         * @description An HTTP error with a human-readable detail.
+         */
+        HttpErrorResponse: {
+            /** Detail */
+            detail: string;
+        };
         /** InvalidValidationReport */
         InvalidValidationReport: {
             /** Fingerprint */
@@ -935,7 +943,10 @@ export interface components {
         };
         /** JobOutputsResponse */
         JobOutputsResponse: {
-            /** Outputs */
+            /**
+             * Outputs
+             * @description Committed Parquet previews. Row integers outside JavaScript's safe integer range are decimal strings, including inside nested values.
+             */
             outputs: {
                 [key: string]: components["schemas"]["TableOutputPreview"];
             };
@@ -5011,6 +5022,11 @@ export interface components {
             /** Required */
             required: boolean;
         };
+        /** PythonCompileInvalidResponse */
+        PythonCompileInvalidResponse: {
+            /** Detail */
+            detail: string | components["schemas"]["RequestError"][];
+        };
         /** PythonCompileRequest */
         PythonCompileRequest: {
             project: components["schemas"]["ProjectCreateRequest"];
@@ -5027,6 +5043,10 @@ export interface components {
          * @description One request-validation error as FastAPI emits it.
          */
         RequestError: {
+            /** Ctx */
+            ctx?: {
+                [key: string]: unknown;
+            } | null;
             /** Input */
             input?: unknown | null;
             /**
@@ -5679,6 +5699,15 @@ export interface operations {
                     "application/json": components["schemas"]["JobResponse"];
                 };
             };
+            /** @description Job not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HttpErrorResponse"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -5834,6 +5863,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobOutputsResponse"];
+                };
+            };
+            /** @description Job not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HttpErrorResponse"];
                 };
             };
             /** @description Validation Error */
@@ -6281,6 +6319,15 @@ export interface operations {
                     "application/json": components["schemas"]["CodeDiagnostics"];
                 };
             };
+            /** @description Python request exceeds the size limit */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HttpErrorResponse"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -6314,13 +6361,31 @@ export interface operations {
                     "application/json": components["schemas"]["ProjectDocument"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Python request exceeds the size limit */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HttpErrorResponse"];
+                };
+            };
+            /** @description Invalid request or Python build failed */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["PythonCompileInvalidResponse"];
+                };
+            };
+            /** @description Python build worker is unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HttpErrorResponse"];
                 };
             };
             /** @description Python build timed out */
@@ -6328,7 +6393,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["HttpErrorResponse"];
+                };
             };
         };
     };

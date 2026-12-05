@@ -37,6 +37,7 @@ from calc_flow_studio.market_value_example import market_value_example
 from calc_flow_studio.market_value_python import market_value_python_source
 from calc_flow_studio.models import (
     CapabilitiesResponse,
+    HttpErrorResponse,
     JobCreateRequest,
     JobOutputsResponse,
     JobResponse,
@@ -626,6 +627,8 @@ def register_job_routes(
 ) -> None:
     """Attach the continuous-job lifecycle and event-stream routes."""
 
+    job_not_found = {404: {"description": "Job not found", "model": HttpErrorResponse}}
+
     @app.post(
         f"{API_PREFIX}/jobs",
         response_model=JobResponse,
@@ -656,14 +659,22 @@ def register_job_routes(
     async def list_jobs() -> tuple[JobResponse, ...]:
         return await run_in_threadpool(run_manager.list_jobs)
 
-    @app.get(f"{API_PREFIX}/jobs/{{job_id}}", response_model=JobResponse)
+    @app.get(
+        f"{API_PREFIX}/jobs/{{job_id}}",
+        response_model=JobResponse,
+        responses=job_not_found,
+    )
     async def get_job(job_id: str) -> JobResponse:
         try:
             return await run_in_threadpool(run_manager.get_job, job_id)
         except KeyError as error:
             raise http_error(status.HTTP_404_NOT_FOUND, str(error)) from error
 
-    @app.get(f"{API_PREFIX}/jobs/{{job_id}}/outputs", response_model=JobOutputsResponse)
+    @app.get(
+        f"{API_PREFIX}/jobs/{{job_id}}/outputs",
+        response_model=JobOutputsResponse,
+        responses=job_not_found,
+    )
     async def get_job_outputs(job_id: str, response: Response) -> JobOutputsResponse:
         try:
             outputs = await run_in_threadpool(run_manager.get_job_outputs, job_id)

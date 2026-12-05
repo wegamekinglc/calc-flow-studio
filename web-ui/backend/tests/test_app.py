@@ -347,6 +347,23 @@ def test_openapi_contains_only_v3_routes_and_exact_rust_schema(tmp_path) -> None
         assert resolve_json_pointer(openapi, reference)
 
     paths = openapi["paths"]
+    for path, method, code in (
+        ("/jobs/{job_id}", "get", "404"),
+        ("/jobs/{job_id}/outputs", "get", "404"),
+        ("/python/check", "post", "413"),
+        ("/python/compile", "post", "413"),
+        ("/python/compile", "post", "503"),
+        ("/python/compile", "post", "504"),
+    ):
+        documented = paths[f"{API_PREFIX}{path}"][method]["responses"][code]
+        assert documented["content"]["application/json"]["schema"] == {
+            "$ref": "#/components/schemas/HttpErrorResponse"
+        }
+    detail = openapi["components"]["schemas"]["HttpErrorResponse"]["properties"][
+        "detail"
+    ]
+    assert detail["type"] == "string"
+
     collection = paths[f"{API_PREFIX}/projects"]
     single = paths[f"{API_PREFIX}/projects/{{project_id}}"]
     import_operation = paths[f"{API_PREFIX}/projects/import"]["post"]

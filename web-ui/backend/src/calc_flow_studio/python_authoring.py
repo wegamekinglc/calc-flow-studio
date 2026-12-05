@@ -21,7 +21,13 @@ from calc_flow_studio.code_diagnostics import (
     CodeDiagnostic,
     CodeDiagnostics,
 )
-from calc_flow_studio.models import ProjectCreateRequest, ProjectDocument
+from calc_flow_studio.models import (
+    HttpErrorResponse,
+    ProjectCreateRequest,
+    ProjectDocument,
+    RequestError,
+    StrictModel,
+)
 from calc_flow_studio.python_calculation import Output, compile_calculation
 from calc_flow_studio.web_errors import MAX_PROJECT_IMPORT_BYTES, http_error
 
@@ -37,6 +43,10 @@ _MAX_HTTP_BODY_BYTES = MAX_PROJECT_IMPORT_BYTES + MAX_CODE_LENGTH * 12 + 1024
 
 class PythonCompileRequest(CodeCheckRequest):
     project: ProjectCreateRequest
+
+
+class PythonCompileInvalidResponse(StrictModel):
+    detail: str | list[RequestError]
 
 
 class _BoundedAuthoringRoute(APIRoute):
@@ -191,8 +201,18 @@ def _run_build(source: str, project: object) -> CoreProjectDocument:
 
 def register_python_authoring_routes(app: FastAPI) -> None:
     router = APIRouter(route_class=_BoundedAuthoringRoute)
+    request_too_large = {
+        413: {
+            "description": "Python request exceeds the size limit",
+            "model": HttpErrorResponse,
+        }
+    }
 
-    @router.post("/api/v3/python/check", response_model_exclude_none=True)
+    @router.post(
+        "/api/v3/python/check",
+        response_model_exclude_none=True,
+        responses=request_too_large,
+    )
     def check_python(request: CodeCheckRequest) -> CodeDiagnostics:
         try:
             _code(request.source)
@@ -215,7 +235,18 @@ def register_python_authoring_routes(app: FastAPI) -> None:
     @router.post(
         "/api/v3/python/compile",
         response_model=ProjectDocument,
-        responses={504: {"description": "Python build timed out"}},
+        responses={
+            **request_too_large,
+            422: {
+                "description": "Invalid request or Python build failed",
+                "model": PythonCompileInvalidResponse,
+            },
+            503: {
+                "description": "Python build worker is unavailable",
+                "model": HttpErrorResponse,
+            },
+            504: {"description": "Python build timed out", "model": HttpErrorResponse},
+        },
     )
     def compile_python(
         request: PythonCompileRequest, response: Response

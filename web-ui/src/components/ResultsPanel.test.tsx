@@ -138,7 +138,13 @@ describe('ResultsPanel', () => {
       .mockRejectedValueOnce(new Error('File sink temporarily unavailable'))
       .mockResolvedValue({ outputs: {
         by_contract: preview,
-        strategy_total: { ...preview, total_rows: 1200, truncated: true, rows: [{ market_value: 250 }] },
+        strategy_total: {
+          ...preview,
+          total_rows: 1200,
+          truncated: true,
+          schema: [{ name: 'market_value', type: 'uint64', nullable: false }],
+          rows: [{ market_value: '9007199254740993' }],
+        },
       } });
     const props = {
       validation: null,
@@ -168,7 +174,7 @@ describe('ResultsPanel', () => {
     await act(async () => { rerender(<ResultsPanel {...props} job={completedJob} />); });
     const total = within(results.getByRole('region', { name: 'Stream output strategy_total' }));
     expect(total.getByText('1,200 rows · preview truncated')).toBeInTheDocument();
-    expect(total.getByRole('cell', { name: '250' })).toBeInTheDocument();
+    expect(total.getByRole('cell', { name: '9007199254740993' })).toBeInTheDocument();
     expect(results.queryByRole('alert')).toBeNull();
     await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
     expect(fetchOutputs).toHaveBeenCalledTimes(4);

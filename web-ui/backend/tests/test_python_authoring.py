@@ -9,6 +9,7 @@ from studio_client import TestClient
 
 from calc_flow_studio import python_authoring
 from calc_flow_studio.app import create_app
+from calc_flow_studio.code_diagnostics import MAX_CODE_LENGTH
 from calc_flow_studio.market_value_example import market_value_example
 
 _CHECK_URL = "/api/v3/python/check"
@@ -207,15 +208,58 @@ def test_python_build_times_out_and_server_remains_available(
         assert client.post(_CHECK_URL, json={"source": "x = 1"}).status_code == 200
 
 
+@pytest.mark.parametrize("route", [_CHECK_URL, _COMPILE_URL])
 def test_python_request_rejects_an_oversized_body_before_parsing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, route: str
 ) -> None:
     monkeypatch.setattr(python_authoring, "_MAX_HTTP_BODY_BYTES", 100)
     with TestClient(create_app(project_directory=tmp_path / "projects")) as client:
         response = client.post(
-            _COMPILE_URL,
+            route,
             content=b"x" * 101,
             headers={"Content-Type": "application/json"},
         )
         assert response.status_code == 413, response.text
         assert "size limit" in response.json()["detail"]
+
+
+def test_python_compile_reports_unavailable_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unavailable(*_args, **_kwargs):
+        raise OSError("injected worker startup failure")
+
+    monkeypatch.setattr(python_authoring, "_run_build", unavailable)
+    project = market_value_example("batch", tmp_path / "output").root
+    with TestClient(create_app(project_directory=tmp_path / "projects")) as client:
+        response = client.post(
+            _COMPILE_URL, json={"source": "x = 1", "project": project}
+        )
+
+    assert response.status_code == 503, response.text
+    assert response.json() == {"detail": "Could not run the Python build worker."}
+
+
+def test_python_compile_schema_covers_request_validation_context(
+    tmp_path: Path,
+) -> None:
+    project = market_value_example("batch", tmp_path / "output").root
+    with TestClient(create_app(project_directory=tmp_path / "projects")) as client:
+        response = client.post(
+            _COMPILE_URL,
+            json={"source": "x" * (MAX_CODE_LENGTH + 1), "project": project},
+        )
+        schema = client.get("/openapi.json").json()
+
+    assert response.status_code == 422, response.text
+    [detail] = response.json()["detail"]
+    assert detail["ctx"]["max_length"] == MAX_CODE_LENGTH
+    models = schema["components"]["schemas"]
+    request_error = models["RequestError"]
+    assert detail.keys() <= request_error["properties"].keys()
+    assert {"$ref": "#/components/schemas/RequestError"} in [
+        option.get("items")
+        for option in models["PythonCompileInvalidResponse"]["properties"]["detail"][
+            "anyOf"
+        ]
+    ]

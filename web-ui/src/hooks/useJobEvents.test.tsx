@@ -1,5 +1,4 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import type { Dispatch } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiContractError } from '../api/client';
@@ -185,8 +184,8 @@ describe('useJobEvents', () => {
     expect(source.close).toHaveBeenCalledOnce();
   });
 
-  it('does not let an older refresh overwrite a newer terminal response', async () => {
-    const requests: Dispatch<Response>[] = [];
+  it('coalesces a burst of events and refreshes again for the terminal event', async () => {
+    const requests: ((response: Response) => void)[] = [];
     const fetchMock = vi.fn().mockImplementation(
       () => new Promise<Response>((resolve) => {
         requests.push(resolve);
@@ -202,20 +201,50 @@ describe('useJobEvents', () => {
     const source = at(FakeEventSource.instances);
     act(() => {
       source.emit('progress');
+      source.emit('progress');
+      source.emit('checkpoint');
       source.emit('terminal');
     });
-    await waitFor(() => expect(requests).toHaveLength(2));
+    expect(requests).toHaveLength(1);
 
-    await act(async () => {
-      at(requests, 1)(new Response(JSON.stringify(job('completed'))));
-      await Promise.resolve();
-    });
     await act(async () => {
       at(requests)(new Response(JSON.stringify(job('running'))));
-      await Promise.resolve();
+    });
+    await waitFor(() => expect(requests).toHaveLength(2));
+    await act(async () => {
+      at(requests, 1)(new Response(JSON.stringify(job('completed'))));
     });
 
-    expect(onUpdate.mock.calls.map(([current]) => current.status)).toEqual(['completed']);
+    expect(onUpdate.mock.calls.map(([current]) => current.status)).toEqual(['running', 'completed']);
+    expect(source.close).toHaveBeenCalledOnce();
+  });
+
+  it('aborts in-flight refreshes on job replacement and unmount', async () => {
+    const requests: { signal: AbortSignal; resolve: (response: Response) => void }[] = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+    vi.stubGlobal('fetch', vi.fn((_input: RequestInfo | URL, init: RequestInit) =>
+      new Promise<Response>((resolve) => {
+        if (!init.signal) throw new Error('Job refresh requires an abort signal');
+        requests.push({ signal: init.signal, resolve });
+      }),
+    ));
+    const onUpdate = vi.fn();
+    const onEvent = vi.fn();
+    const onError = vi.fn();
+    const { rerender, unmount } = renderHook(({ id }) => {
+      useJobEvents(id, onUpdate, onEvent, onError);
+    }, { initialProps: { id: 'job-1' } });
+
+    act(() => at(FakeEventSource.instances).emit('progress'));
+    rerender({ id: 'job-2' });
+    expect(at(requests).signal.aborted).toBe(true);
+    act(() => at(FakeEventSource.instances, 1).emit('progress'));
+    unmount();
+    expect(at(requests, 1).signal.aborted).toBe(true);
+    await act(async () => {
+      for (const { resolve } of requests) resolve(new Response(JSON.stringify(job('running'))));
+    });
+    expect(onUpdate).not.toHaveBeenCalled();
   });
 
   it('falls back to polling after two consecutive stream errors', async () => {

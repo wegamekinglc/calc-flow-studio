@@ -155,7 +155,9 @@ def test_market_value_example_uses_same_parquet_inputs_and_outputs_in_both_modes
         assert stream_preview.headers["cache-control"] == "no-store"
         stream_results = stream_preview.json()["outputs"]
         assert stream_results.keys() == results.keys()
-        assert client.get("/api/v3/jobs/missing/outputs").status_code == 404
+        missing = client.get("/api/v3/jobs/missing/outputs")
+        assert missing.status_code == 404
+        assert isinstance(missing.json()["detail"], str)
         assert client.get("/api/v3/projects").json() == []
 
     def collect_rows(name: str) -> list[dict]:

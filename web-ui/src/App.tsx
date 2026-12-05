@@ -20,7 +20,7 @@ import {
   type CSSProperties,
 } from 'react';
 
-import { api, ApiContractError } from './api/client';
+import { api, ApiContractError, ApiError } from './api/client';
 import { AuthoringTabs, type AuthoringLanguage } from './components/AuthoringTabs';
 import { CodeEditor } from './components/CodeEditor';
 import {
@@ -266,6 +266,8 @@ export default function App() {
   const [capabilities, setCapabilities] = useState<CapabilitiesResponse | null>(null);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [initializing, setInitializing] = useState(true);
+  const [jobRecoveryFailed, setJobRecoveryFailed] = useState(false);
+  const [jobRecoveryAttempt, setJobRecoveryAttempt] = useState(0);
   const [project, setProject] = useState<EditableProject>(() => blankProject());
   const [authoring, setAuthoring] = useState<AuthoringLanguage>('sql');
   const isMarketValueExample = MARKET_VALUE_EXAMPLE_ID.test(project.id);
@@ -302,6 +304,11 @@ export default function App() {
     setSourceDrafts(next);
   }, []);
 
+  const resetSourceDrafts = useCallback((sources: EditableProject['data_sources']) => {
+    fileReadTokensRef.current.clear();
+    updateSourceDrafts(createDataSourceDrafts(sources));
+  }, [updateSourceDrafts]);
+
   const refreshProjects = useCallback(async () => {
     const items = await api.projects();
     setProjects(items);
@@ -309,17 +316,16 @@ export default function App() {
   }, []);
 
   const replaceEditableProject = useCallback(
-    (next: EditableProject, isPersisted: boolean) => {
-      const drafts = createDataSourceDrafts(next.data_sources);
+    (next: EditableProject, isPersisted: boolean, language: AuthoringLanguage = 'sql') => {
       if (projectRef.current.id !== next.id) {
         setNodeMeasurements(new Map());
+        setJobRecoveryFailed(false);
         if (readStreamExampleRun()?.project.id !== next.id) rememberStreamExampleRun(null);
       }
       projectRef.current = next;
-      sourceDraftsRef.current = drafts;
-      fileReadTokensRef.current.clear();
       setProject(next);
-      setSourceDrafts(drafts);
+      setAuthoring(language);
+      resetSourceDrafts(next.data_sources);
       setPersisted(isPersisted);
       setSelectedNodeId(next.graph.nodes[0]?.id ?? '');
       setValidation(null);
@@ -328,55 +334,68 @@ export default function App() {
       setPreview(null);
       setProgress(null);
     },
-    [],
+    [resetSourceDrafts],
   );
 
   useEffect(() => {
     const controller = new AbortController();
-    // Read the flag through a helper: narrowing of signal.aborted must not
-    // carry across the awaits, where cleanup may abort the controller.
-    const aborted = (): boolean => controller.signal.aborted;
+    const initialProject = projectRef.current;
+    const interrupted = () =>
+      controller.signal.aborted || projectRef.current !== initialProject;
     const initialize = async () => {
+      let recoveringJob = false;
       try {
         const [loadedCatalog, loadedCapabilities, loadedProjects] = await Promise.all([
           api.catalog(controller.signal),
           api.capabilities(controller.signal),
           api.projects(controller.signal),
         ]);
-        if (aborted()) return;
+        if (controller.signal.aborted) return;
         setCatalog(loadedCatalog);
         setCapabilities(loadedCapabilities);
         setProjects(loadedProjects);
+        if (interrupted()) return;
         const remembered = readStreamExampleRun();
         if (remembered) {
-          const job = await api.job(remembered.jobId, controller.signal).catch(() => null);
-          if (aborted()) return;
-          if (job?.project_id === remembered.project.id) {
+          recoveringJob = true;
+          const job = await api.job(remembered.jobId, controller.signal)
+            .catch((error: unknown) => {
+              if (error instanceof ApiError && error.status === 404) return null;
+              throw error;
+            });
+          if (interrupted()) return;
+          if (job?.id === remembered.jobId && job.project_id === remembered.project.id) {
             const saved = loadedProjects.some((item) => item.id === remembered.project.id);
             const loaded = saved ? await api.project(remembered.project.id, controller.signal) : remembered.project;
-            if (aborted()) return;
-            replaceEditableProject(loaded, saved);
-            setAuthoring(remembered.authoring);
+            if (interrupted()) return;
+            replaceEditableProject(loaded, saved, remembered.authoring);
             setJob(job);
+            setJobRecoveryFailed(false);
             return;
           }
           rememberStreamExampleRun(null);
+          setJobRecoveryFailed(false);
+          recoveringJob = false;
         }
         const firstProject = firstOf(loadedProjects);
         if (firstProject !== undefined) {
           const loaded = await api.project(firstProject.id, controller.signal);
-          if (aborted()) return;
+          if (interrupted()) return;
           replaceEditableProject(loaded, true);
         }
       } catch (error) {
-        if (!controller.signal.aborted) setMessage((error as Error).message);
+        if (!interrupted()) {
+          const detail = (error as Error).message;
+          if (recoveringJob) setJobRecoveryFailed(true);
+          setMessage(recoveringJob ? `Could not recover the stream job. ${detail}` : detail);
+        }
       } finally {
         if (!controller.signal.aborted) setInitializing(false);
       }
     };
     void initialize();
     return () => controller.abort();
-  }, [replaceEditableProject]);
+  }, [jobRecoveryAttempt, replaceEditableProject]);
 
   const streamProjectId = persisted && project.runtime.mode === 'stream' ? project.id : null;
   useEffect(() => {
@@ -519,14 +538,18 @@ export default function App() {
 
   const persistProject = async (
     nextProject: EditableProject,
-    replaceDrafts = false,
+    action: 'save' | 'execute',
   ): Promise<ProjectDocument> => {
     const saved = persisted
       ? await api.saveProject(nextProject)
       : await api.createProject(nextProject);
-    if (replaceDrafts) {
-      replaceEditableProject(saved, true);
+    if (authoring === 'python' && action === 'execute') {
+      replaceEditableProject(saved, true, authoring);
     } else {
+      if (authoring === 'python') {
+        resetSourceDrafts(saved.data_sources);
+        setValidation(null);
+      }
       projectRef.current = saved;
       setProject(saved);
       setPersisted(true);
@@ -535,23 +558,26 @@ export default function App() {
     return saved;
   };
 
+  const buildProject = async (prepared: EditableProject): Promise<EditableProject> => {
+    if (authoring !== 'python') return prepared;
+    if (pythonDraft.source === null) throw new Error('Python example source is unavailable');
+    const executable = await api.compilePython(pythonDraft.source, prepared);
+    if (executable.id !== prepared.id || executable.runtime.mode !== prepared.runtime.mode) {
+      throw new ApiContractError('Python build returned a different project or runtime mode');
+    }
+    return executable;
+  };
+
   const prepareForExecution = async (
     prepared: EditableProject,
   ): Promise<{ id: string; draft?: ProjectDocument }> => {
     const inline = isMarketValueExample && !persisted;
-    let executable = prepared;
-    if (authoring === 'python') {
-      if (pythonDraft.source === null) throw new Error('Python example source is unavailable');
-      executable = await api.compilePython(pythonDraft.source, prepared);
-      if (executable.id !== prepared.id || executable.runtime.mode !== prepared.runtime.mode) {
-        throw new ApiContractError('Python build returned a different project or runtime mode');
-      }
-    }
+    const executable = await buildProject(prepared);
     if (inline) {
-      if (authoring === 'python') replaceEditableProject(executable, false);
+      if (authoring === 'python') replaceEditableProject(executable, false, authoring);
       return { id: executable.id, draft: executable };
     }
-    return { id: (await persistProject(executable, authoring === 'python')).id };
+    return { id: (await persistProject(executable, 'execute')).id };
   };
 
   const prepareProject = (): EditableProject | null => {
@@ -586,7 +612,8 @@ export default function App() {
   const save = () => run(async () => {
     const prepared = prepareProject();
     if (!prepared) return;
-    await persistProject(prepared);
+    const executable = await buildProject(prepared);
+    await persistProject(executable, 'save');
     setMessage('Project saved');
   });
 
@@ -806,7 +833,7 @@ export default function App() {
   const loadMarketValueExample = (mode: ProjectDocument['runtime']['mode'], preservePythonDraft = false) => run(async () => {
     const draft = await api.marketValueExample(mode);
     if (preservePythonDraft) pythonDraft.copyEditedDraft(draft.id);
-    replaceEditableProject(draft, false);
+    replaceEditableProject(draft, false, preservePythonDraft ? authoring : 'sql');
     setMessage('Example loaded');
   });
 
@@ -975,7 +1002,7 @@ export default function App() {
             <option value="">New project</option>
             {projects.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}
           </select>
-          <input aria-label="Project name" value={project.name} onChange={(event) => {
+          <input aria-label="Project name" value={project.name} disabled={busy} onChange={(event) => {
             const name = event.target.value;
             updateProject((current) => ({ ...current, name }));
           }} />
@@ -992,7 +1019,21 @@ export default function App() {
             onExport={(format) => void exportProject(format)}
             onDelete={() => void deleteProject()}
           />
-          <button className="ghost-button topbar-control" type="button" disabled={persistenceBusy} onClick={() => void save()}>Save</button>
+          {jobRecoveryFailed && (
+            <button
+              className="ghost-button topbar-control"
+              type="button"
+              disabled={initializing || busy}
+              onClick={() => {
+                setInitializing(true);
+                setMessage('');
+                setJobRecoveryAttempt((attempt) => attempt + 1);
+              }}
+            >
+              Retry job recovery
+            </button>
+          )}
+          <button className="ghost-button topbar-control" type="button" disabled={buildBlocked} onClick={() => void save()}>Save</button>
           <button
             className="ghost-button topbar-control"
             type="button"
@@ -1048,6 +1089,7 @@ export default function App() {
             connectors={capabilities?.runtime.connectors ?? []}
             onChange={updateProject}
             runtimeBusy={busy || activeJob}
+            editingDisabled={busy}
             exampleModeSwitch={isMarketValueExample ? {
               disabled: persistenceBusy || activeJob || observedPreviewId !== null,
               onChange: (mode) => void loadMarketValueExample(mode, true),

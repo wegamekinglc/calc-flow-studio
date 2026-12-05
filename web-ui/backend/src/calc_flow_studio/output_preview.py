@@ -30,10 +30,13 @@ _PREVIEW_EPOCHS = 16
 _MAX_MANIFEST_BYTES = 256 * 1024
 _MAX_PARQUET_FOOTER_BYTES = 256 * 1024
 _MAX_ROW_GROUP_BYTES = 8 * 1024 * 1024
+_MAX_SAFE_JSON_INTEGER = 2**53 - 1
 _READ_ERRORS = (OSError, ValueError, pa.ArrowException, OverflowError, RecursionError)
 
 
-def json_safe(value: Any) -> JSONValue:
+def json_safe(value: Any, *, lossless_integers: bool = False) -> JSONValue:
+    if lossless_integers and type(value) is int and abs(value) > _MAX_SAFE_JSON_INTEGER:
+        return str(value)
     if value is None or type(value) in {bool, int, str}:
         return value
     if isinstance(value, float):
@@ -45,14 +48,17 @@ def json_safe(value: Any) -> JSONValue:
     if isinstance(value, bytes):
         return base64.b64encode(value).decode("ascii")
     if isinstance(value, Enum):
-        return json_safe(value.value)
+        return json_safe(value.value, lossless_integers=lossless_integers)
     if isinstance(value, dict):
-        return {str(key): json_safe(item) for key, item in value.items()}
+        return {
+            str(key): json_safe(item, lossless_integers=lossless_integers)
+            for key, item in value.items()
+        }
     if isinstance(value, list | tuple):
-        return [json_safe(item) for item in value]
+        return [json_safe(item, lossless_integers=lossless_integers) for item in value]
     item = getattr(value, "item", None)
     if callable(item):
-        return json_safe(item())
+        return json_safe(item(), lossless_integers=lossless_integers)
     return str(value)
 
 
@@ -154,6 +160,7 @@ def _preview_part(
             max_rows=max_rows,
             max_bytes=max_bytes,
             include_schema=include_schema,
+            lossless_integers=True,
         )
 
 
@@ -164,6 +171,7 @@ def preview_parquet_part(
     max_rows: int,
     max_bytes: int,
     include_schema: bool,
+    lossless_integers: bool = False,
 ) -> tuple[pa.Schema, int]:
     size = file.seek(-8, os.SEEK_END)
     footer = file.read(8)
@@ -196,7 +204,7 @@ def preview_parquet_part(
                 if batch.nbytes > _MAX_ROW_GROUP_BYTES:
                     return schema, 0
                 for record in batch.to_pylist():
-                    row = json_safe(record)
+                    row = json_safe(record, lossless_integers=lossless_integers)
                     size = _json_byte_size(row) + 1
                     if size > max_bytes:
                         return schema, 0
