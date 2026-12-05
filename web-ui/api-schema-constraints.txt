@@ -1,4 +1,4 @@
-calc-flow-python==2026.12.1
+calc-flow-python==2026.12.5
 fastapi==0.165.0
 pydantic==2.14.4
 starlette==1.10.0

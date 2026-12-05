@@ -73,7 +73,7 @@ class Table:
         """Match each left event to the latest eligible event for its key."""
         node = (
             cf.PipelineBuilder("stage")
-            .stream_asof_join(
+            .asof_join(
                 "asof_join",
                 left_schema=[cf.ArrowFieldSpec(**field) for field in self._schema],
                 right_schema=[cf.ArrowFieldSpec(**field) for field in right._schema],
