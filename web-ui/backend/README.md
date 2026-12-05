@@ -1,7 +1,7 @@
 # Calc Flow Studio
 
 `calc-flow-studio` packages the local FastAPI service and built React client for
-Calc Flow. It requires `calc-flow-python>=2026.12.1,<2027` and serves
+Calc Flow. It requires `calc-flow-python>=2026.12.5,<2027` and serves
 the batch-preview and continuous-job APIs under `/api/v3`.
 
 Install a published Studio wheel with uv and start the loopback-only service

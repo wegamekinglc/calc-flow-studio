@@ -33,7 +33,7 @@ publishing a new version.
 
 - Python 3.13 or newer and uv.
 - Node.js 20.19+ (20.x), 22.13+ (22.x), or 24+, with npm. CI uses 20.20.0.
-- `calc-flow-python>=2026.12.1,<2027`.
+- `calc-flow-python>=2026.12.5,<2027`.
 
 Install the published core and the editable Studio package with:
 
@@ -41,7 +41,7 @@ Install the published core and the editable Studio package with:
 uv sync --package calc-flow-studio --extra dev
 ```
 
-CI runs the full backend and browser suites with the published `2026.12.1`
+CI runs the full backend and browser suites with the published `2026.12.5`
 core wheel.
 
 To test a source build, run this command from the Calc Flow core checkout:
@@ -72,11 +72,13 @@ existing rolling project explicitly sets `graph.nodes[].operator.spec.numerical_
 remove the field before importing or reopening the document. The core now uses
 compensated sliding arithmetic for rolling floating-point aggregates.
 
-Managed stream jobs now write v4 checkpoint manifests. To start a fresh lineage
-for a job with existing v3 checkpoints, stop Studio and move that project's
-checkpoint directory out of `.calc-flow-checkpoints` before restarting the job.
-Keep the previous checkpoints and sink output together for rollback. Use a fresh
-sink destination if replaying the source would duplicate existing output.
+Managed stream jobs write v4 checkpoint manifests. Jobs with v3 manifests,
+DataFusion 55 SQL state, or Arrow 59 native ASOF state need a fresh lineage.
+Stop Studio and move the affected project's checkpoint directory out of
+`.calc-flow-checkpoints` before restarting the job. Keep the previous checkpoints
+and sink output together for rollback. Use a fresh sink destination if replaying
+the source would duplicate existing output. See the core's
+[ASOF upgrade notes](https://github.com/wegamekinglc/calc-flow/blob/calc-flow-python-v2026.12.5/CHANGELOG.md#2026-12).
 
 Start the API and Vite server together from the repository root on macOS,
 Linux, or WSL:
@@ -143,7 +145,7 @@ project schema and OpenAPI project components follow the installed core.
 `npm run sync:api` and `npm run build:wheel` generate the checked-in project
 schema, OpenAPI, and TypeScript snapshots in an isolated Python 3.13 environment
 using the [pinned API dependencies](web-ui/api-schema-constraints.txt),
-including the `2026.12.1` core wheel.
+including the `2026.12.5` core wheel.
 Use `npm ci` to install the generator from the npm lockfile. CI checks the
 snapshots against this toolchain.
 
