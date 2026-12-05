@@ -2,7 +2,6 @@ import {
   Background,
   BackgroundVariant,
   Controls,
-  MiniMap,
   ReactFlow,
   applyEdgeChanges,
   applyNodeChanges,
@@ -21,7 +20,9 @@ import {
   type CSSProperties,
 } from 'react';
 
-import { api } from './api/client';
+import { api, ApiContractError } from './api/client';
+import { AuthoringTabs, type AuthoringLanguage } from './components/AuthoringTabs';
+import { CodeEditor } from './components/CodeEditor';
 import {
   CalculationNode,
   type CalculationFlowNode,
@@ -29,6 +30,7 @@ import {
 } from './components/CalculationNode';
 import { BenchmarkComparison } from './components/BenchmarkComparison';
 import { DataSourceEditor } from './components/DataSourceEditor';
+import { FlowMiniMap } from './components/FlowMiniMap';
 import { NodeInspector } from './components/NodeInspector';
 import { inspectLoweredNode } from './components/projectInspectionModel';
 import { PanelResizeHandle } from './components/PanelResizeHandle';
@@ -57,6 +59,7 @@ import {
 import { useBusyAction } from './hooks/useBusyAction';
 import { useJobEvents } from './hooks/useJobEvents';
 import { useBatchPreview } from './hooks/useBatchPreview';
+import { usePythonDraft } from './hooks/usePythonDraft';
 import {
   blankProject,
   type CatalogResponse,
@@ -72,8 +75,46 @@ import {
 } from './types';
 
 type FlowNode = CalculationFlowNode;
+type NodeMeasurement = NonNullable<FlowNode['measured']>;
+interface StreamExampleRun {
+  project: ProjectDocument;
+  jobId: string;
+  authoring: AuthoringLanguage;
+}
 
 const nodeTypes: NodeTypes = { calculation: CalculationNode };
+const PYTHON_COMPLETIONS = ['calculate', 'inputs', 'output', 'format'] as const;
+const MARKET_VALUE_EXAMPLE_ID = /^market_value_[0-9a-f]{32}$/;
+const STREAM_EXAMPLE_RUN = 'calc-flow-studio:stream-example-run:v1';
+
+function readStreamExampleRun(): StreamExampleRun | null {
+  try {
+    const run: unknown = JSON.parse(sessionStorage.getItem(STREAM_EXAMPLE_RUN) ?? 'null');
+    if (!run || typeof run !== 'object' || !('project' in run) || !('jobId' in run) || !('authoring' in run)) return null;
+    const { project: storedProject, jobId, authoring } = run;
+    if (typeof jobId !== 'string' || (authoring !== 'sql' && authoring !== 'python')
+      || !storedProject || typeof storedProject !== 'object') return null;
+    const project = storedProject as Partial<ProjectDocument>;
+    return project.format_version === 3 && project.runtime?.mode === 'stream'
+      && typeof project.id === 'string' && MARKET_VALUE_EXAMPLE_ID.test(project.id)
+      && Array.isArray(project.graph?.nodes)
+      && Array.isArray(project.graph.edges) && Array.isArray(project.data_sources)
+      && Array.isArray(project.sources) && Array.isArray(project.sinks)
+      ? { project: project as ProjectDocument, jobId, authoring } : null;
+  } catch {
+    return null;
+  }
+}
+
+function rememberStreamExampleRun(run: StreamExampleRun | null): void {
+  try {
+    if (run) sessionStorage.setItem(STREAM_EXAMPLE_RUN, JSON.stringify(run));
+    else sessionStorage.removeItem(STREAM_EXAMPLE_RUN);
+  } catch {
+    // The current tab can still observe its job if browser storage is unavailable.
+  }
+}
+
 export const ARROW_TYPES = [
   'bool',
   'date32',
@@ -90,6 +131,7 @@ export const ARROW_TYPES = [
   'time64[us]',
   'timestamp[ms]',
   'timestamp[us]',
+  'timestamp[us, UTC]',
   'uint8',
   'uint16',
   'uint32',
@@ -103,13 +145,6 @@ type ProjectUpdate = EditableProject | ((current: EditableProject) => EditablePr
 type SourceDraftUpdate =
   | DataSourceDraft[]
   | ((current: DataSourceDraft[]) => DataSourceDraft[]);
-
-const nodeColor = (node: FlowNode) => {
-  if (node.data.kind === 'sql' || node.data.kind === 'snapshot_sql') return '#ef9456';
-  if (node.data.kind === 'stream_join') return '#56a8d5';
-  if (node.data.kind === 'external') return '#a994ff';
-  return '#56d5b2';
-};
 
 const nextId = (
   kind: EditableNodeKind,
@@ -230,7 +265,11 @@ export default function App() {
   const [catalog, setCatalog] = useState<CatalogResponse | null>(null);
   const [capabilities, setCapabilities] = useState<CapabilitiesResponse | null>(null);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [initializing, setInitializing] = useState(true);
   const [project, setProject] = useState<EditableProject>(() => blankProject());
+  const [authoring, setAuthoring] = useState<AuthoringLanguage>('sql');
+  const isMarketValueExample = MARKET_VALUE_EXAMPLE_ID.test(project.id);
+  const pythonDraft = usePythonDraft(project.id, isMarketValueExample, authoring === 'python');
   const projectRef = useRef(project);
   const [sourceDrafts, setSourceDrafts] = useState<DataSourceDraft[]>(() =>
     createDataSourceDrafts(project.data_sources),
@@ -238,8 +277,10 @@ export default function App() {
   const sourceDraftsRef = useRef(sourceDrafts);
   const [persisted, setPersisted] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string>('calculate');
+  const [nodeMeasurements, setNodeMeasurements] = useState<ReadonlyMap<string, NodeMeasurement>>(() => new Map());
   const [validation, setValidation] = useState<ValidationReport | null>(null);
   const [job, setJob] = useState<JobResponse | null>(null);
+  const [cancellingJobId, setCancellingJobId] = useState<string | null>(null);
   const [preview, setPreview] = useState<RunResponse | null>(null);
   const [progress, setProgress] = useState<JobEvent | null>(null);
   const [message, setMessage] = useState('');
@@ -270,6 +311,10 @@ export default function App() {
   const replaceEditableProject = useCallback(
     (next: EditableProject, isPersisted: boolean) => {
       const drafts = createDataSourceDrafts(next.data_sources);
+      if (projectRef.current.id !== next.id) {
+        setNodeMeasurements(new Map());
+        if (readStreamExampleRun()?.project.id !== next.id) rememberStreamExampleRun(null);
+      }
       projectRef.current = next;
       sourceDraftsRef.current = drafts;
       fileReadTokensRef.current.clear();
@@ -279,6 +324,7 @@ export default function App() {
       setSelectedNodeId(next.graph.nodes[0]?.id ?? '');
       setValidation(null);
       setJob(null);
+      setCancellingJobId(null);
       setPreview(null);
       setProgress(null);
     },
@@ -301,6 +347,21 @@ export default function App() {
         setCatalog(loadedCatalog);
         setCapabilities(loadedCapabilities);
         setProjects(loadedProjects);
+        const remembered = readStreamExampleRun();
+        if (remembered) {
+          const job = await api.job(remembered.jobId, controller.signal).catch(() => null);
+          if (aborted()) return;
+          if (job?.project_id === remembered.project.id) {
+            const saved = loadedProjects.some((item) => item.id === remembered.project.id);
+            const loaded = saved ? await api.project(remembered.project.id, controller.signal) : remembered.project;
+            if (aborted()) return;
+            replaceEditableProject(loaded, saved);
+            setAuthoring(remembered.authoring);
+            setJob(job);
+            return;
+          }
+          rememberStreamExampleRun(null);
+        }
         const firstProject = firstOf(loadedProjects);
         if (firstProject !== undefined) {
           const loaded = await api.project(firstProject.id, controller.signal);
@@ -309,11 +370,30 @@ export default function App() {
         }
       } catch (error) {
         if (!controller.signal.aborted) setMessage((error as Error).message);
+      } finally {
+        if (!controller.signal.aborted) setInitializing(false);
       }
     };
     void initialize();
     return () => controller.abort();
   }, [replaceEditableProject]);
+
+  const streamProjectId = persisted && project.runtime.mode === 'stream' ? project.id : null;
+  useEffect(() => {
+    if (!streamProjectId) return;
+    const controller = new AbortController();
+    void api.jobs(controller.signal).then((jobs) => {
+      if (controller.signal.aborted || projectRef.current.id !== streamProjectId) return;
+      const latest = jobs.filter((item) => item.project_id === streamProjectId && isJobActive(item.status))
+        .sort((left, right) => Date.parse(right.created_at) - Date.parse(left.created_at))[0];
+      if (latest) setJob((current) => current ?? latest);
+    }).catch((error: Error) => {
+      if (!controller.signal.aborted && projectRef.current.id === streamProjectId) {
+        setMessage((current) => current || error.message);
+      }
+    });
+    return () => controller.abort();
+  }, [streamProjectId]);
 
   const updateProject = useCallback((update: ProjectUpdate) => {
     const next = typeof update === 'function'
@@ -325,7 +405,8 @@ export default function App() {
   }, []);
 
   const handleJobUpdate = useCallback((next: JobResponse) => {
-    setJob(next);
+    setJob((current) => current?.id === next.id && isJobActive(current.status)
+      ? next : current);
   }, []);
 
   const handleJobEvent = useCallback((event: JobEvent) => {
@@ -364,8 +445,9 @@ export default function App() {
         data: flowNodeData(node),
         className: `flow-node ${node.operator.kind}`,
         selected: selectedNodeId === node.id,
+        measured: nodeMeasurements.get(node.id),
       })),
-    [project.graph.nodes, selectedNodeId],
+    [project.graph.nodes, selectedNodeId, nodeMeasurements],
   );
 
   const flowEdges = useMemo<Edge[]>(
@@ -384,6 +466,12 @@ export default function App() {
 
   const onNodesChange = useCallback(
     (changes: NodeChange<FlowNode>[]) => {
+      if (projectRef.current.id !== project.id) return;
+      const measurements = changes.flatMap((change) =>
+        change.type === 'dimensions' && change.dimensions ? [[change.id, change.dimensions] as const] : []);
+      if (measurements.length) {
+        setNodeMeasurements((current) => new Map([...current, ...measurements]));
+      }
       const positionChanges = changes.filter((change) => change.type === 'position');
       if (!positionChanges.length) return;
       const changed = applyNodeChanges(positionChanges, flowNodes);
@@ -399,7 +487,7 @@ export default function App() {
         },
       }));
     },
-    [flowNodes, updateProject],
+    [flowNodes, project.id, updateProject],
   );
 
   const onEdgesChange = useCallback(
@@ -431,15 +519,39 @@ export default function App() {
 
   const persistProject = async (
     nextProject: EditableProject,
+    replaceDrafts = false,
   ): Promise<ProjectDocument> => {
     const saved = persisted
       ? await api.saveProject(nextProject)
       : await api.createProject(nextProject);
-    projectRef.current = saved;
-    setProject(saved);
-    setPersisted(true);
+    if (replaceDrafts) {
+      replaceEditableProject(saved, true);
+    } else {
+      projectRef.current = saved;
+      setProject(saved);
+      setPersisted(true);
+    }
     await refreshProjects();
     return saved;
+  };
+
+  const prepareForExecution = async (
+    prepared: EditableProject,
+  ): Promise<{ id: string; draft?: ProjectDocument }> => {
+    const inline = isMarketValueExample && !persisted;
+    let executable = prepared;
+    if (authoring === 'python') {
+      if (pythonDraft.source === null) throw new Error('Python example source is unavailable');
+      executable = await api.compilePython(pythonDraft.source, prepared);
+      if (executable.id !== prepared.id || executable.runtime.mode !== prepared.runtime.mode) {
+        throw new ApiContractError('Python build returned a different project or runtime mode');
+      }
+    }
+    if (inline) {
+      if (authoring === 'python') replaceEditableProject(executable, false);
+      return { id: executable.id, draft: executable };
+    }
+    return { id: (await persistProject(executable, authoring === 'python')).id };
   };
 
   const prepareProject = (): EditableProject | null => {
@@ -481,8 +593,8 @@ export default function App() {
   const validate = () => run(async () => {
     const prepared = prepareProject();
     if (!prepared) return;
-    const saved = await persistProject(prepared);
-    const report = await api.validateProject(saved.id);
+    const { id, draft } = await prepareForExecution(prepared);
+    const report = await api.validateProject(id, draft);
     setValidation(report);
     setMessage(report.valid ? 'Graph compiled successfully' : 'Validation failed');
   });
@@ -490,8 +602,8 @@ export default function App() {
   const runBatch = () => run(async () => {
     const prepared = prepareProject();
     if (prepared?.runtime.mode !== 'batch') return;
-    const saved = await persistProject(prepared);
-    setPreview(await api.startPreview(saved.id));
+    const { id, draft } = await prepareForExecution(prepared);
+    setPreview(await api.startPreview(id, draft));
     setMessage('Batch calculation started');
   });
 
@@ -508,8 +620,9 @@ export default function App() {
         setMessage('Switch the project to Stream mode before starting a job');
         return;
       }
-      const saved = await persistProject(prepared);
-      const submitted = await api.startJob(saved.id);
+      const { id, draft } = await prepareForExecution(prepared);
+      const submitted = await api.startJob(id, draft);
+      if (draft) rememberStreamExampleRun({ project: draft, jobId: submitted.id, authoring });
       setProgress(null);
       setJob(submitted);
       setMessage('Continuous job started');
@@ -519,7 +632,7 @@ export default function App() {
   const checkpointJob = () => {
     if (!job) return;
     void run(async () => {
-      setJob(await api.checkpointJob(job.id));
+      handleJobUpdate(await api.checkpointJob(job.id));
       setMessage('Checkpoint requested');
     });
   };
@@ -527,7 +640,7 @@ export default function App() {
   const shutdownJob = () => {
     if (!job) return;
     void run(async () => {
-      setJob(await api.shutdownJob(job.id));
+      handleJobUpdate(await api.shutdownJob(job.id));
       setMessage('Graceful shutdown requested');
     });
   };
@@ -657,12 +770,19 @@ export default function App() {
     }
   };
 
-  const cancelJob = () => {
-    if (!job) return;
-    void run(async () => {
-      setJob(await api.cancelJob(job.id));
-      setMessage('Job cancelled');
-    });
+  const cancelJob = async () => {
+    if (!job || !isJobActive(job.status) || cancellingJobId === job.id) return;
+    const id = job.id;
+    setCancellingJobId(id);
+    try {
+      const next = await api.cancelJob(id);
+      handleJobUpdate(next);
+      if (projectRef.current.id !== job.project_id) return;
+      setMessage(isJobActive(next.status) ? 'Cancellation requested' : `Job ${next.status}`);
+    } catch (error) {
+      setCancellingJobId((current) => current === id ? null : current);
+      if (projectRef.current.id === job.project_id) setMessage((error as Error).message);
+    }
   };
 
   const newProject = () => {
@@ -670,6 +790,13 @@ export default function App() {
     replaceEditableProject(fresh, false);
     setMessage('');
   };
+
+  const loadMarketValueExample = (mode: ProjectDocument['runtime']['mode'], preservePythonDraft = false) => run(async () => {
+    const draft = await api.marketValueExample(mode);
+    if (preservePythonDraft) pythonDraft.copyEditedDraft(draft.id);
+    replaceEditableProject(draft, false);
+    setMessage('Example loaded');
+  });
 
   const importProject = async (file: File) => {
     const extension = file.name.toLowerCase().split('.').pop();
@@ -726,6 +853,7 @@ export default function App() {
     if (!persisted || !window.confirm(`Delete ${project.name}?`)) return;
     void run(async () => {
       await api.deleteProject(project.id);
+      pythonDraft.discard();
       const remaining = await refreshProjects();
       const nextProject = firstOf(remaining);
       if (nextProject !== undefined) await loadProject(nextProject.id);
@@ -751,6 +879,7 @@ export default function App() {
 
   const deleteSelectedNode = () => {
     if (!selectedNode) return;
+    setNodeMeasurements((current) => new Map([...current].filter(([id]) => id !== selectedNode.id)));
     const nodes = project.graph.nodes.filter((node) => node.id !== selectedNode.id);
     updateProject((current) => withProjectGraph(current, {
       ...current.graph,
@@ -773,6 +902,8 @@ export default function App() {
 
   const persistenceBusy = busy || pendingFileReads > 0;
   const activeJob = job !== null && isJobActive(job.status);
+  const cancellingJob = activeJob && job.id === cancellingJobId;
+  const buildBlocked = persistenceBusy || (authoring === 'python' && pythonDraft.source === null);
   const workspaceLayout = useMemo(
     () => workspaceWidth > 0
       ? clampWorkspaceLayout(layout, workspaceWidth)
@@ -825,7 +956,10 @@ export default function App() {
           <div><strong>Calc Flow</strong><small>DataFusion studio</small></div>
         </div>
         <div className="project-switcher">
-          <select aria-label="Project" value={persisted && projects.some((item) => item.id === project.id) ? project.id : ''} onChange={(event) => void loadProject(event.target.value)}>
+          <select aria-label="Project" disabled={busy} value={persisted && projects.some((item) => item.id === project.id) ? project.id : ''} onChange={(event) => {
+            const id = event.target.value;
+            void run(() => loadProject(id));
+          }}>
             <option value="">New project</option>
             {projects.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}
           </select>
@@ -838,34 +972,61 @@ export default function App() {
           <ProjectActions
             persisted={persisted}
             busy={busy}
+            examplesReady={!initializing}
             onNew={newProject}
+            onLoadExample={(mode) => void loadMarketValueExample(mode)}
             onImport={(file) => void importProject(file)}
             onExport={(format) => void exportProject(format)}
             onDelete={() => void deleteProject()}
           />
           <button className="ghost-button topbar-control" type="button" disabled={persistenceBusy} onClick={() => void save()}>Save</button>
-          <button className="ghost-button topbar-control" type="button" disabled={persistenceBusy} onClick={() => void validate()}>Validate</button>
+          <button
+            className="ghost-button topbar-control"
+            type="button"
+            disabled={buildBlocked || (authoring === 'python' && (activeJob || observedPreviewId !== null))}
+            onClick={() => void validate()}
+          >
+            {authoring === 'python' ? 'Build & validate' : 'Validate'}
+          </button>
           {project.runtime.mode === 'batch' ? (
-            <button className="run-button topbar-control" type="button" disabled={persistenceBusy || observedPreviewId !== null} onClick={() => void runBatch()}>Run batch</button>
+            <button className="run-button topbar-control" type="button" disabled={buildBlocked || observedPreviewId !== null} onClick={() => void runBatch()}>
+              {authoring === 'python' ? 'Build & run batch' : 'Run batch'}
+            </button>
           ) : (
-            <button className="run-button topbar-control" type="button" disabled={persistenceBusy || activeJob} onClick={() => void startJob()}><span>▶</span> Start job</button>
+            <>
+              {activeJob ? (
+                <button className="ghost-button topbar-control job-cancel-button" type="button" disabled={cancellingJob} onClick={() => void cancelJob()}>
+                  {cancellingJob ? 'Cancelling…' : 'Cancel job'}
+                </button>
+              ) : (
+                <button className="run-button topbar-control" type="button" disabled={buildBlocked} onClick={startJob}>
+                  <span aria-hidden="true">▶</span>{authoring === 'python' ? 'Build & start job' : 'Start job'}
+                </button>
+              )}
+              {job && <a className="ghost-button topbar-control stream-results-link" href="#streaming-results">View results</a>}
+            </>
           )}
         </div>
       </header>
 
       {message && <div className="toast" role="status" onClick={() => setMessage('')}>{message}</div>}
 
-      <section className="workspace" ref={workspaceRef}>
+      <section className={authoring === 'python' ? 'workspace python-workspace' : 'workspace'} ref={workspaceRef}>
         <aside className="toolbox panel">
-          <span className="eyebrow">Node catalog</span>
-          <h2>Build the flow</h2>
-          <p>Drag connections between typed calculation nodes.</p>
-          <button className="node-tool expression" type="button" onClick={() => addNode('expression')}><span>ƒx</span><div><strong>Expression</strong><small>Project · filter · calculate</small></div></button>
-          <button className="node-tool sql" type="button" onClick={() => addNode('sql')}><span>SQL</span><div><strong>DataFusion SQL</strong><small>Join · aggregate · window</small></div></button>
-          {project.runtime.mode === 'stream' && (
+          <AuthoringTabs language={authoring} disabled={busy || initializing} onChange={setAuthoring} />
+          {authoring === 'sql' && (
             <>
-              <button className="node-tool sql" type="button" onClick={() => addNode('snapshot_sql')}><span>SQL</span><div><strong>Snapshot SQL</strong><small>Query latest complete relations</small></div></button>
-              <button className="node-tool stream_join" type="button" onClick={() => { addNode('stream_join'); }}><span>⋈</span><div><strong>Stream Join</strong><small>Bounded · event time</small></div></button>
+              <span className="eyebrow">Node catalog</span>
+              <h2>Build the flow</h2>
+              <p>Drag connections between typed calculation nodes.</p>
+              <button className="node-tool expression" type="button" onClick={() => addNode('expression')}><span>ƒx</span><div><strong>Expression</strong><small>Project · filter · calculate</small></div></button>
+              <button className="node-tool sql" type="button" onClick={() => addNode('sql')}><span>SQL</span><div><strong>DataFusion SQL</strong><small>Join · aggregate · window</small></div></button>
+              {project.runtime.mode === 'stream' && (
+                <>
+                  <button className="node-tool sql" type="button" onClick={() => addNode('snapshot_sql')}><span>SQL</span><div><strong>Snapshot SQL</strong><small>Query latest complete relations</small></div></button>
+                  <button className="node-tool stream_join" type="button" onClick={() => { addNode('stream_join'); }}><span>⋈</span><div><strong>Stream Join</strong><small>Bounded · event time</small></div></button>
+                </>
+              )}
             </>
           )}
 
@@ -873,6 +1034,11 @@ export default function App() {
             project={project}
             connectors={capabilities?.runtime.connectors ?? []}
             onChange={updateProject}
+            runtimeBusy={busy || activeJob}
+            exampleModeSwitch={isMarketValueExample ? {
+              disabled: persistenceBusy || activeJob || observedPreviewId !== null,
+              onChange: (mode) => void loadMarketValueExample(mode, true),
+            } : undefined}
           />
           {project.runtime.mode === 'batch' && (
             <DataSourceEditor
@@ -900,55 +1066,98 @@ export default function App() {
         />
 
         <section className="canvas-panel">
-          <div className="canvas-meta"><span>{project.graph.nodes.length} nodes</span><span>{project.graph.edges.length} edges</span><span>DataFusion · {project.graph.datafusion.target_partitions} partition</span></div>
-          <ReactFlow<FlowNode, Edge>
-            nodes={flowNodes}
-            edges={flowEdges}
-            onNodesChange={onNodesChange}
-            onEdgesChange={onEdgesChange}
-            onConnect={onConnect}
-            onNodeClick={(_, node) => setSelectedNodeId(node.id)}
-            nodeTypes={nodeTypes}
-            fitView
-            minZoom={0.3}
-            maxZoom={1.8}
-          >
-            <Background variant={BackgroundVariant.Dots} gap={24} size={1.5} color="#2c4942" />
-            <MiniMap nodeColor={nodeColor} maskColor="rgba(7, 20, 18, 0.72)" />
-            <Controls />
-          </ReactFlow>
+          <div className="canvas-authoring-panel" id="studio-authoring-panel-sql" role="tabpanel" aria-labelledby="studio-authoring-sql" hidden={authoring !== 'sql'}>
+            {authoring === 'sql' && <>
+              <div className="canvas-meta">
+                <span>{project.graph.nodes.length} nodes</span>
+                <span>{project.graph.edges.length} edges</span>
+                <span>{project.runtime.mode === 'stream'
+                  ? 'Streaming engine'
+                  : `DataFusion · ${project.graph.datafusion.target_partitions} partition`}</span>
+              </div>
+              <ReactFlow<FlowNode, Edge>
+                key={project.id}
+                nodes={flowNodes}
+                edges={flowEdges}
+                onNodesChange={onNodesChange}
+                onEdgesChange={onEdgesChange}
+                onConnect={onConnect}
+                onNodeClick={(_, node) => setSelectedNodeId(node.id)}
+                nodeTypes={nodeTypes}
+                fitView
+                minZoom={0.3}
+                maxZoom={1.8}
+              >
+                <Background variant={BackgroundVariant.Dots} gap={24} size={1.5} color="#2c4942" />
+                <FlowMiniMap />
+                <Controls />
+              </ReactFlow>
+            </>}
+          </div>
+          <div className="canvas-authoring-panel" id="studio-authoring-panel-python" role="tabpanel" aria-labelledby="studio-authoring-python" hidden={authoring !== 'python'}>
+            {authoring === 'python' && (
+              <div className="python-project-editor">
+                <p>
+                  Define <code>calculate(inputs)</code> using the project’s input tables.
+                  Return named tables and set their format with <code>output(table, format=...)</code>.
+                </p>
+                {pythonDraft.source !== null ? (
+                  <CodeEditor
+                    key={project.id}
+                    language="python"
+                    label="Python project code"
+                    value={pythonDraft.source}
+                    disabled={busy}
+                    onChange={(source) => {
+                      pythonDraft.onChange(source);
+                      setValidation(null);
+                    }}
+                    completions={PYTHON_COMPLETIONS}
+                  />
+                ) : pythonDraft.loadError ? (
+                  <div>
+                    <p role="alert">{pythonDraft.loadError}</p>
+                    <button className="ghost-button" type="button" onClick={pythonDraft.retry}>Retry</button>
+                  </div>
+                ) : <p role="status">Loading Python example…</p>}
+              </div>
+            )}
+          </div>
         </section>
 
-        <PanelResizeHandle
-          label="Resize Inspector"
-          value={workspaceLayout.inspector}
-          min={PANEL_LIMITS.inspector.min}
-          max={inspectorMaximum}
-          grow="end"
-          onChange={(width) => setPanelWidth('inspector', width)}
-          onReset={() => resetPanelWidth('inspector')}
-        />
-
-        {selectedNode ? (
-          <NodeInspector
-            node={selectedNode}
-            streamMode={project.runtime.mode === 'stream'}
-            lateOutputInUse={lateOutputInUse(project, selectedNode)}
-            lateOutputSupported={capabilities?.runtime.lateOutput?.operators.some(
-              (kind) => kind === selectedNode.operator.kind,
-            ) ?? false}
-            inspection={inspectLoweredNode(project, selectedNode)}
-            arrowTypes={ARROW_TYPES}
-            udfs={catalog ?? []}
-            onChange={updateNode}
-            onSqlAliasEdit={(edit) => {
-              const nodeId = selectedNode.id;
-              updateProject((current) => editSqlInputAliases(current, nodeId, edit));
-            }}
-            onDelete={deleteSelectedNode}
-          />
-        ) : (
-          <aside className="inspector panel"><div className="empty-state"><p>Select a node to edit its calculation.</p></div></aside>
+        {authoring === 'sql' && (
+          <>
+            <PanelResizeHandle
+              label="Resize Inspector"
+              value={workspaceLayout.inspector}
+              min={PANEL_LIMITS.inspector.min}
+              max={inspectorMaximum}
+              grow="end"
+              onChange={(width) => setPanelWidth('inspector', width)}
+              onReset={() => resetPanelWidth('inspector')}
+            />
+            {selectedNode ? (
+              <NodeInspector
+                node={selectedNode}
+                streamMode={project.runtime.mode === 'stream'}
+                lateOutputInUse={lateOutputInUse(project, selectedNode)}
+                lateOutputSupported={capabilities?.runtime.lateOutput?.operators.some(
+                  (kind) => kind === selectedNode.operator.kind,
+                ) ?? false}
+                inspection={inspectLoweredNode(project, selectedNode)}
+                arrowTypes={ARROW_TYPES}
+                udfs={catalog ?? []}
+                onChange={updateNode}
+                onSqlAliasEdit={(edit) => {
+                  const nodeId = selectedNode.id;
+                  updateProject((current) => editSqlInputAliases(current, nodeId, edit));
+                }}
+                onDelete={deleteSelectedNode}
+              />
+            ) : (
+              <aside className="inspector panel"><div className="empty-state"><p>Select a node to edit its calculation.</p></div></aside>
+            )}
+          </>
         )}
       </section>
 
@@ -959,6 +1168,7 @@ export default function App() {
         job={job}
         progress={progress}
         busy={busy}
+        cancelling={cancellingJob}
         onCheckpoint={() => void checkpointJob()}
         onShutdown={() => void shutdownJob()}
         onCancel={() => void cancelJob()}

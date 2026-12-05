@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { EditorView } from '@codemirror/view';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { at, blankProject } from '../types';
@@ -173,9 +174,12 @@ describe('NodeInspector', () => {
       expect(screen.queryByLabelText('Aggregate output')).not.toBeInTheDocument();
     }
 
-    fireEvent.change(screen.getByLabelText('DataFusion SQL'), {
-      target: { value: 'SELECT id FROM left' },
-    });
+    const wrapper = screen.getByLabelText('DataFusion SQL').closest<HTMLElement>('.cm-editor');
+    const editor = wrapper && EditorView.findFromDOM(wrapper);
+    if (!editor) throw new Error('SQL CodeMirror editor is missing');
+    act(() => editor.dispatch({
+      changes: { from: 0, to: editor.state.doc.length, insert: 'SELECT id FROM left' },
+    }));
     expect(onChange).toHaveBeenLastCalledWith({
       ...node,
       operator: { ...node.operator, query: 'SELECT id FROM left' },

@@ -1,11 +1,13 @@
 import type { JobEvent, JobResponse, ValidationReport } from '../types';
 import { isJobActive } from '../jobStatusModel';
+import { StreamResults } from './StreamResults';
 
 interface ResultsPanelProps {
   validation: ValidationReport | null;
   job: JobResponse | null;
   progress: JobEvent | null;
   busy: boolean;
+  cancelling?: boolean;
   onCheckpoint: () => void;
   onShutdown: () => void;
   onCancel: () => void;
@@ -19,6 +21,7 @@ export function ResultsPanel({
   job,
   progress,
   busy,
+  cancelling = false,
   onCheckpoint,
   onShutdown,
   onCancel,
@@ -37,7 +40,7 @@ export function ResultsPanel({
           <button
             className="ghost-button"
             type="button"
-            disabled={busy || !active}
+            disabled={busy || !active || cancelling}
             onClick={onCheckpoint}
           >
             Checkpoint
@@ -45,7 +48,7 @@ export function ResultsPanel({
           <button
             className="ghost-button"
             type="button"
-            disabled={busy || !active}
+            disabled={busy || !active || cancelling}
             onClick={onShutdown}
           >
             Graceful stop
@@ -53,10 +56,10 @@ export function ResultsPanel({
           <button
             className="text-button"
             type="button"
-            disabled={busy || !active}
+            disabled={!active || cancelling}
             onClick={onCancel}
           >
-            Cancel
+            {cancelling ? 'Cancelling…' : 'Cancel'}
           </button>
         </div>
       </div>
@@ -127,6 +130,7 @@ export function ResultsPanel({
           </article>
         </section>
       )}
+      {job && <StreamResults key={job.id} jobId={job.id} active={active} />}
     </section>
   );
 }

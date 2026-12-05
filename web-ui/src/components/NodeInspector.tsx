@@ -1,3 +1,6 @@
+import { useMemo } from 'react';
+
+import { CodeEditor } from './CodeEditor';
 import { SchemaEditor } from './SchemaEditor';
 import { LatePolicyEditor } from './LatePolicyEditor';
 import { InputAliasEditor } from './InputAliasEditor';
@@ -112,6 +115,14 @@ export function NodeInspector({
       ? udfs
       : [];
   const streamJoin = node.operator.kind === 'stream_join' ? node.operator : null;
+  const sqlAliases = node.operator.kind === 'sql' || node.operator.kind === 'snapshot_sql'
+    ? node.operator.aliases : null;
+  const sqlCompletions = useMemo(() => [...new Set([
+    'CF_ASOF_JOIN',
+    ...(sqlAliases ?? []),
+    ...node.input_ports.flatMap((port) => port.schema.map((field) => field.name)),
+    ...udfs.map((entry) => entry.name),
+  ])], [sqlAliases, node.input_ports, udfs]);
 
   const schema = (direction: 'input' | 'output', name: string): ArrowFieldConfig[] => {
     const ports = direction === 'input' ? node.input_ports : node.output_ports;
@@ -216,14 +227,14 @@ export function NodeInspector({
             })}
             onRemove={(alias) => onSqlAliasEdit({ type: 'remove', alias })}
           />
-          <label>
-            DataFusion SQL
-            <textarea
-              rows={9}
-              value={node.operator.query}
-              onChange={(event) => patchSql({ query: event.target.value })}
-            />
-          </label>
+          <CodeEditor
+            key={node.id}
+            language="sql"
+            label="DataFusion SQL"
+            value={node.operator.query}
+            completions={sqlCompletions}
+            onChange={(query) => patchSql({ query })}
+          />
           {streamMode && node.operator.kind === 'sql' && (
             <label>
               Aggregate output

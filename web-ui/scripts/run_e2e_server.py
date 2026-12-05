@@ -5,7 +5,6 @@ import tempfile
 import pyarrow as pa
 import pyarrow.compute as pc
 import uvicorn
-
 from calc_flow import Runtime
 from calc_flow_studio.app import create_app
 
@@ -29,10 +28,12 @@ runtime.register_scalar_udf(
 if __name__ == "__main__":
     projects = tempfile.mkdtemp(prefix="calc-flow-e2e-")
     checkpoints = tempfile.mkdtemp(prefix="calc-flow-e2e-checkpoints-")
+    example_outputs = tempfile.mkdtemp(prefix="calc-flow-e2e-example-outputs-")
     uvicorn.run(
         create_app(
             project_directory=projects,
             checkpoint_directory=checkpoints,
+            example_output_directory=example_outputs,
             runtime=runtime,
         ),
         host="127.0.0.1",

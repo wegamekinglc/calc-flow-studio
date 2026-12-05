@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import hashlib
@@ -10,13 +11,11 @@ import os
 import queue
 from contextlib import suppress
 from dataclasses import asdict, dataclass
-from datetime import UTC, date, datetime, time
-from decimal import Decimal
-from enum import Enum
+from datetime import UTC, datetime
 from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
-from threading import Condition, RLock, Thread, current_thread
+from threading import Condition, Event, RLock, Thread, current_thread
 from time import monotonic
 from typing import Any
 from uuid import uuid4
@@ -27,9 +26,11 @@ import pyarrow.csv as pa_csv
 import pyarrow.json as pa_json
 from calc_flow import (
     Batch,
+    JobOutcome,
     ProjectDocument,
     Runtime,
     RuntimeCapabilities,
+    StreamingJob,
     StreamingRunner,
     register_jax,
     register_numpy,
@@ -38,6 +39,11 @@ from pydantic import ValidationError
 
 from calc_flow_studio.asof_metrics import stream_asof_progress
 from calc_flow_studio.late_output import supported_late_operators
+from calc_flow_studio.market_value_example import (
+    is_market_value_replay,
+    isolate_market_value_outputs,
+)
+from calc_flow_studio.market_value_replay import market_value_replay_runner
 from calc_flow_studio.models import (
     CapabilitiesResponse,
     JobResponse,
@@ -57,9 +63,17 @@ from calc_flow_studio.models import (
     RuntimeCapabilitiesResponse,
     SerializedWorkerRegistration,
     StreamJoinMetrics,
+    TableOutputPreview,
     UnavailableWorkerRegistration,
     WorkerRegistrationCapability,
 )
+from calc_flow_studio.output_preview import (
+    ParquetSink,
+    parquet_sinks,
+    read_parquet_sink,
+    schema_preview,
+)
+from calc_flow_studio.output_preview import json_safe as _json_safe
 
 type PreparedInput = tuple[pa.Table, dict[str, JSONValue]]
 type PreparedInputs = dict[str, PreparedInput]
@@ -82,6 +96,8 @@ _STREAM_JOIN_FAILURE_REASONS = frozenset(
         "asof_protocol_error",
     }
 )
+_STREAM_OUTPUT_BYTES = 2 * 1024 * 1024
+_STREAM_SINK_OUTPUT_BYTES = 512 * 1024
 
 # One shared lifecycle vocabulary: every transition guard and pruning pass
 # reads these sets instead of re-declaring status literals.
@@ -94,6 +110,42 @@ TERMINAL_STATUSES = frozenset(
         RunStatus.TIMED_OUT,
     }
 )
+_JOB_POLL_INTERVAL = 0.1
+
+
+@dataclass(slots=True)
+class _JobCommands:
+    """Keep cancellation available even when the checkpoint queue is full."""
+
+    queue: Any
+    cancellation: Any
+
+    @property
+    def cancel_requested(self) -> bool:
+        return self.cancellation.is_set()
+
+    def put_nowait(self, command: str) -> None:
+        if command == "cancel":
+            self.cancellation.set()
+        else:
+            self.queue.put_nowait(command)
+
+    def get(self, *, timeout: float) -> str:
+        if self.cancel_requested:
+            return "cancel"
+        try:
+            command = self.queue.get(timeout=timeout)
+        except queue.Empty:
+            if self.cancel_requested:
+                return "cancel"
+            raise
+        return "cancel" if self.cancel_requested else command
+
+    def close(self) -> None:
+        self.queue.close()
+
+    def join_thread(self) -> None:
+        self.queue.join_thread()
 
 
 def _teardown_worker(
@@ -506,6 +558,7 @@ _ARROW_TYPES: dict[str, pa.DataType] = {
     "time64[us]": pa.time64("us"),
     "timestamp[ms]": pa.timestamp("ms"),
     "timestamp[us]": pa.timestamp("us"),
+    "timestamp[us, UTC]": pa.timestamp("us", tz="UTC"),
     "uint8": pa.uint8(),
     "uint16": pa.uint16(),
     "uint32": pa.uint32(),
@@ -698,29 +751,6 @@ def prepare_run(
     return prepared, options
 
 
-def _json_safe(value: Any) -> JSONValue:
-    if value is None or type(value) in {bool, int, str}:
-        return value
-    if isinstance(value, float):
-        return value if math.isfinite(value) else None
-    if isinstance(value, Decimal):
-        return str(value)
-    if isinstance(value, datetime | date | time):
-        return value.isoformat()
-    if isinstance(value, bytes):
-        return base64.b64encode(value).decode("ascii")
-    if isinstance(value, Enum):
-        return _json_safe(value.value)
-    if isinstance(value, dict):
-        return {str(key): _json_safe(item) for key, item in value.items()}
-    if isinstance(value, list | tuple):
-        return [_json_safe(item) for item in value]
-    item = getattr(value, "item", None)
-    if callable(item):
-        return _json_safe(item())
-    return str(value)
-
-
 def _result_payload(result: Any, *, output_rows: int) -> dict[str, JSONValue]:
     outputs: dict[str, JSONValue] = {}
     for name, batch in result.outputs.items():
@@ -730,14 +760,7 @@ def _result_payload(result: Any, *, output_rows: int) -> dict[str, JSONValue]:
                 "kind": "table",
                 "total_rows": table.num_rows,
                 "truncated": table.num_rows > output_rows,
-                "schema": [
-                    {
-                        "name": field.name,
-                        "type": str(field.type),
-                        "nullable": field.nullable,
-                    }
-                    for field in table.schema
-                ],
+                "schema": schema_preview(table.schema),
                 "rows": _json_safe(table.slice(0, output_rows).to_pylist()),
                 "metadata": _json_safe(batch.metadata),
             }
@@ -1130,6 +1153,8 @@ class _JobHandle:
     status: RunStatus
     created_at: datetime
     work_directory: Path
+    parquet_sinks: tuple[ParquetSink, ...]
+    completed_epoch: int = 0
     started_at: datetime | None = None
     finished_at: datetime | None = None
     error_code: str | None = None
@@ -1251,6 +1276,7 @@ def _continuous_terminal_event(outcome: Any) -> dict[str, object]:
     return {
         "kind": "terminal",
         "state": outcome.state,
+        "epoch": getattr(outcome, "completed_epoch", None),
         "cause": outcome.cause,
         "error": getattr(primary, "message", outcome.cause),
         "reason_code": reason_code,
@@ -1259,47 +1285,94 @@ def _continuous_terminal_event(outcome: Any) -> dict[str, object]:
 
 def _execute_continuous_worker(
     project_json: str,
-    command_queue: Any,
+    commands: _JobCommands,
     output_queue: Any,
 ) -> None:
+    asyncio.run(_run_continuous_worker(project_json, commands, output_queue))
+
+
+async def _launch_continuous_job(
+    runner: StreamingRunner, commands: _JobCommands
+) -> StreamingJob | None:
+    launch = asyncio.create_task(runner.start_async())
+    while not launch.done():
+        if commands.cancel_requested:
+            launch.cancel()
+            # The native start observer waits for launch cleanup before raising.
+            with suppress(asyncio.CancelledError):
+                return await launch
+            return None
+        await asyncio.sleep(_JOB_POLL_INTERVAL)
+    return await launch
+
+
+async def _observe_continuous_job(
+    job: StreamingJob, commands: _JobCommands, output_queue: Any
+) -> JobOutcome:
     # #lizard forgives
-    job = None
+    checkpoint: asyncio.Task[int] | None = None
+    shutdown: asyncio.Task[JobOutcome] | None = None
+    last_progress: dict[str, object] | None = None
     try:
-        runtime = Runtime()
-        plan = runtime.compile_stream_project(project_json)
-        job = StreamingRunner(plan).start()
-        output_queue.put({"kind": "state", "state": "running"})
-        last_progress: dict[str, object] | None = None
         while True:
-            try:
-                command = command_queue.get(timeout=0.1)
-            except queue.Empty:
-                command = None
-            if command == "checkpoint":
-                epoch = job.trigger_checkpoint()
-                output_queue.put({"kind": "checkpoint", "epoch": epoch})
-            elif command == "shutdown":
-                output_queue.put({"kind": "state", "state": "draining"})
-                outcome = job.shutdown()
-                output_queue.put(_continuous_terminal_event(outcome))
-                return
-            elif command == "cancel":
-                outcome = job.cancel()
-                output_queue.put(_continuous_terminal_event(outcome))
-                return
+            if commands.cancel_requested:
+                return await job.cancel_async()
+            if shutdown is not None and shutdown.done():
+                return shutdown.result()
+            if checkpoint is not None and checkpoint.done():
+                output_queue.put({"kind": "checkpoint", "epoch": checkpoint.result()})
+                checkpoint = None
+            if checkpoint is None and shutdown is None:
+                try:
+                    command = commands.get(timeout=0)
+                except queue.Empty:
+                    command = None
+                if command == "cancel":
+                    return await job.cancel_async()
+                if command == "checkpoint":
+                    checkpoint = asyncio.create_task(job.trigger_checkpoint_async())
+                elif command == "shutdown":
+                    output_queue.put({"kind": "state", "state": "draining"})
+                    shutdown = asyncio.create_task(job.shutdown_async())
+
             status = job.status()
             progress = _continuous_progress(status)
             if progress != last_progress:
                 output_queue.put({"kind": "progress", **progress})
                 last_progress = progress
             if status["state"] not in {"running", "draining"}:
-                outcome = job.wait()
-                output_queue.put(_continuous_terminal_event(outcome))
-                return
+                return await job.wait_async()
+            await asyncio.sleep(_JOB_POLL_INTERVAL)
+    finally:
+        for operation in (checkpoint, shutdown):
+            if operation is not None:
+                operation.cancel()
+                with suppress(asyncio.CancelledError, Exception):
+                    await operation
+
+
+async def _run_continuous_worker(
+    project_json: str, commands: _JobCommands, output_queue: Any
+) -> None:
+    job = None
+    try:
+        runner = market_value_replay_runner(project_json)
+        if runner is None:
+            plan = Runtime().compile_stream_project(project_json)
+            runner = StreamingRunner(plan)
+        job = await _launch_continuous_job(runner, commands)
+        if job is None:
+            output_queue.put(
+                {"kind": "terminal", "state": "cancelled", "cause": "explicit_cancel"}
+            )
+            return
+        output_queue.put({"kind": "state", "state": "running"})
+        outcome = await _observe_continuous_job(job, commands, output_queue)
+        output_queue.put(_continuous_terminal_event(outcome))
     except BaseException as error:
         if job is not None:
             with suppress(BaseException):
-                job.cancel()
+                await job.cancel_async()
         with suppress(BaseException):
             output_queue.put(
                 {
@@ -1550,6 +1623,14 @@ class RunManager:
                 "declared static inputs; supply them through the Python runtime"
             )
         project_id = str(root["id"])
+        document = json.loads(project.canonical_json())
+        job_id = uuid4().hex
+        project_key = hashlib.sha256(project_id.encode("utf-8")).hexdigest()
+        work_directory = self._checkpoint_directory / project_key
+        if is_market_value_replay(document):
+            work_directory = work_directory / "runs" / job_id
+            isolate_market_value_outputs(document, job_id)
+        preview_sinks = parquet_sinks(document)
         with self._lock:
             if self._shutdown:
                 raise RunManagerError("run manager is shut down")
@@ -1558,15 +1639,13 @@ class RunManager:
             )
             if active >= self._resource_limits.max_concurrent_jobs:
                 raise RunManagerError("job_limit_exceeded: max_concurrent_jobs")
-            job_id = uuid4().hex
-            project_key = hashlib.sha256(project_id.encode("utf-8")).hexdigest()
-            work_directory = self._checkpoint_directory / project_key
             handle = _JobHandle(
                 id=job_id,
                 project_id=project_id,
                 status=RunStatus.PENDING,
                 created_at=datetime.now(UTC),
                 work_directory=work_directory,
+                parquet_sinks=preview_sinks,
             )
             self._jobs[job_id] = handle
             self._job_event(handle, "state", "Job accepted", state="pending")
@@ -1588,14 +1667,16 @@ class RunManager:
                     f"{str(work_directory)!r} aside to start a new v4 lineage. "
                     "Use a fresh sink destination if the source will replay."
                 )
-            document = json.loads(project.canonical_json())
             document["state"]["root"] = str(work_directory / "state")
             project_json = json.dumps(
                 document, allow_nan=False, separators=(",", ":"), sort_keys=True
             )
             if self._use_processes:
                 assert self._process_context is not None
-                commands = self._process_context.Queue(maxsize=16)
+                commands = _JobCommands(
+                    self._process_context.Queue(maxsize=16),
+                    self._process_context.Event(),
+                )
                 output_queue = self._process_context.Queue(maxsize=64)
                 worker = self._process_context.Process(
                     target=_execute_continuous_worker,
@@ -1604,7 +1685,7 @@ class RunManager:
                     name=f"calc-flow-job-{job_id[:8]}",
                 )
             else:
-                commands = queue.Queue(maxsize=16)
+                commands = _JobCommands(queue.Queue(maxsize=16), Event())
                 output_queue = queue.Queue(maxsize=64)
                 worker = Thread(
                     target=_execute_continuous_worker,
@@ -1623,6 +1704,8 @@ class RunManager:
         with self._lock:
             handle.worker = worker
             handle.commands = commands
+            if handle.cancel_requested:
+                commands.put_nowait("cancel")
             handle.output_queue = output_queue
             handle.status = RunStatus.RUNNING
             handle.started_at = datetime.now(UTC)
@@ -1645,6 +1728,25 @@ class RunManager:
     def get_job(self, job_id: str) -> JobResponse:
         with self._lock:
             return self._job_response(self._require_job(job_id))
+
+    def get_job_outputs(self, job_id: str) -> dict[str, TableOutputPreview]:
+        with self._lock:
+            handle = self._require_job(job_id)
+            sinks, epoch = handle.parquet_sinks, handle.completed_epoch
+        if not sinks or not epoch:
+            return {}
+        output_rows = RunOptions().output_rows
+        sink_bytes = min(_STREAM_SINK_OUTPUT_BYTES, _STREAM_OUTPUT_BYTES // len(sinks))
+        outputs: dict[str, TableOutputPreview] = {}
+        for sink in sinks:
+            preview = read_parquet_sink(
+                sink, epoch, max_rows=output_rows, max_bytes=sink_bytes
+            )
+            if preview is not None:
+                outputs[sink.binding] = preview
+        with self._lock:
+            self._require_job(job_id)
+        return outputs
 
     def events(self, run_id: str) -> tuple[RunEvent, ...]:
         with self._lock:
@@ -1957,14 +2059,21 @@ class RunManager:
     def _command_job(self, handle: _JobHandle, command: str) -> JobResponse:
         if handle.status not in ACTIVE_STATUSES:
             return self._job_response(handle)
-        if handle.commands is None:
-            raise RunManagerError(f"job {handle.id} command channel is unavailable")
-        try:
-            handle.commands.put_nowait(command)
-        except queue.Full as error:
-            raise RunManagerError(f"job {handle.id} command queue is full") from error
         if command == "cancel":
+            if handle.cancel_requested:
+                return self._job_response(handle)
             handle.cancel_requested = True
+            if handle.commands is not None:
+                handle.commands.put_nowait(command)
+        else:
+            if handle.commands is None:
+                raise RunManagerError(f"job {handle.id} command channel is unavailable")
+            try:
+                handle.commands.put_nowait(command)
+            except queue.Full as error:
+                raise RunManagerError(
+                    f"job {handle.id} command queue is full"
+                ) from error
         self._job_event(
             handle,
             "state",
@@ -2022,6 +2131,12 @@ class RunManager:
             outcome: tuple[RunStatus, str, object] | None = None
             with self._lock:
                 handle = self._require_job(job_id)
+                epoch = message.get("epoch")
+                if (
+                    kind in ("progress", "checkpoint", "terminal")
+                    and type(epoch) is int
+                ):
+                    handle.completed_epoch = max(handle.completed_epoch, epoch)
                 if kind == "state":
                     self._job_event(
                         handle,

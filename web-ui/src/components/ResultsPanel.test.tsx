@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { JobEvent, JobResponse } from '../types';
+import { api } from '../api/client';
+import type { JobEvent, JobOutputsResponse, JobResponse } from '../types';
 import { ResultsPanel } from './ResultsPanel';
 
 const runningJob: JobResponse = {
@@ -30,6 +31,11 @@ const progress: JobEvent = {
   backpressure_events: 2,
   late_rows: 1,
 };
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
 
 describe('ResultsPanel', () => {
   it('renders continuous progress and all lifecycle controls', () => {
@@ -114,5 +120,57 @@ describe('ResultsPanel', () => {
     expect(screen.getByRole('button', { name: 'Checkpoint' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Graceful stop' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+  });
+
+  it('refreshes committed rows while the job runs and reads the final snapshot', async () => {
+    vi.useFakeTimers();
+    const preview: JobOutputsResponse['outputs'][string] = {
+      kind: 'table',
+      total_rows: 1,
+      truncated: false,
+      schema: [{ name: 'market_value', type: 'double', nullable: false }],
+      rows: [{ market_value: 125 }],
+      metadata: {},
+    };
+    const fetchOutputs = vi.spyOn(api, 'jobOutputs')
+      .mockResolvedValueOnce({ outputs: {} })
+      .mockResolvedValueOnce({ outputs: { by_contract: preview } })
+      .mockRejectedValueOnce(new Error('File sink temporarily unavailable'))
+      .mockResolvedValue({ outputs: {
+        by_contract: preview,
+        strategy_total: { ...preview, total_rows: 1200, truncated: true, rows: [{ market_value: 250 }] },
+      } });
+    const props = {
+      validation: null,
+      progress,
+      busy: false,
+      onCheckpoint: vi.fn(),
+      onShutdown: vi.fn(),
+      onCancel: vi.fn(),
+    };
+    const { rerender } = render(<ResultsPanel {...props} job={runningJob} />);
+    const results = within(screen.getByRole('region', { name: 'Streaming results' }));
+    expect(results.getByText('Waiting for committed rows from file sinks…')).toBeInTheDocument();
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    const contract = within(results.getByRole('table', { name: 'by_contract rows' }));
+    expect(contract.getByRole('cell', { name: '125' })).toBeInTheDocument();
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(results.getByRole('alert')).toHaveTextContent('File sink temporarily unavailable');
+    expect(contract.getByRole('cell', { name: '125' })).toBeInTheDocument();
+
+    const completedJob: JobResponse = {
+      ...runningJob,
+      status: 'completed',
+      finished_at: '2026-01-01T00:00:09Z',
+    };
+    await act(async () => { rerender(<ResultsPanel {...props} job={completedJob} />); });
+    const total = within(results.getByRole('region', { name: 'Stream output strategy_total' }));
+    expect(total.getByText('1,200 rows · preview truncated')).toBeInTheDocument();
+    expect(total.getByRole('cell', { name: '250' })).toBeInTheDocument();
+    expect(results.queryByRole('alert')).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(fetchOutputs).toHaveBeenCalledTimes(4);
   });
 });

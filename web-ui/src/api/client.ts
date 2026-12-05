@@ -1,6 +1,7 @@
 import type {
   CapabilitiesResponse,
   CatalogResponse,
+  JobOutputsResponse,
   JobResponse,
   ProjectCreateRequest,
   ProjectDocument,
@@ -11,6 +12,8 @@ import type {
 import {
   ApiContractError,
   decodeCapabilitiesResponse,
+  decodeJobList,
+  decodeJobOutputsResponse,
   decodeJobResponse,
   decodeRunResponse,
   decodeValidationReport,
@@ -154,6 +157,27 @@ export const api = {
     null,
     { signal },
   ),
+  marketValueExample: (mode: ProjectDocument['runtime']['mode']) => request<ProjectDocument>(
+    `${API_PREFIX}/examples/strategy-market-value?mode=${mode}`,
+    null,
+    { cache: 'no-store' },
+  ),
+  marketValuePython: (signal?: AbortSignal) => request<{ source: string }>(
+    `${API_PREFIX}/examples/strategy-market-value/python`,
+    null,
+    { signal },
+  ),
+  compilePython: (source: string, project: ProjectDocument) => request<ProjectDocument>(
+    `${API_PREFIX}/python/compile`,
+    null,
+    { method: 'POST', body: JSON.stringify({ source, project }) },
+  ),
+  codeDiagnostics: (language: 'python' | 'sql', source: string, signal: AbortSignal) =>
+    request<{ diagnostics: { message: string; line?: number; column?: number }[] }>(
+      `${API_PREFIX}/${language}/check`,
+      null,
+      { method: 'POST', body: JSON.stringify({ source }), signal },
+    ),
   createProject: (project: ProjectCreateRequest) =>
     request<ProjectDocument>(`${API_PREFIX}/projects`, null, {
       method: 'POST',
@@ -185,21 +209,21 @@ export const api = {
     ),
   exportProject: (id: string, format: 'json' | 'yaml') =>
     requestText(`${API_PREFIX}/projects/${pathId(id)}/export?format=${format}`),
-  validateProject: (id: string) =>
+  validateProject: (id: string, project?: ProjectDocument) =>
     request<ValidationReport>(
       `${API_PREFIX}/projects/${pathId(id)}/validate`,
       decodeValidationReport,
-      { method: 'POST' },
+      { method: 'POST', ...(project && { body: JSON.stringify({ project }) }) },
     ),
-  startJob: (projectId: string) =>
+  startJob: (projectId: string, project?: ProjectDocument) =>
     request<JobResponse>(`${API_PREFIX}/jobs`, decodeJobResponse, {
       method: 'POST',
-      body: JSON.stringify({ project_id: projectId }),
+      body: JSON.stringify({ project_id: projectId, project }),
     }),
-  startPreview: (projectId: string) =>
+  startPreview: (projectId: string, project?: ProjectDocument) =>
     request<RunResponse>(`${API_PREFIX}/previews`, decodeRunResponse, {
       method: 'POST',
-      body: JSON.stringify({ project_id: projectId }),
+      body: JSON.stringify({ project_id: projectId, project }),
     }),
   preview: (id: string, signal?: AbortSignal) => request<RunResponse>(
     `${API_PREFIX}/previews/${pathId(id)}`, decodeRunResponse, { signal },
@@ -207,9 +231,15 @@ export const api = {
   cancelPreview: (id: string) => request<RunResponse>(
     `${API_PREFIX}/previews/${pathId(id)}`, decodeRunResponse, { method: 'DELETE' },
   ),
-  job: (id: string) => request<JobResponse>(
+  jobs: (signal?: AbortSignal) => request<JobResponse[]>(
+    `${API_PREFIX}/jobs`, decodeJobList, { signal, cache: 'no-store' },
+  ),
+  job: (id: string, signal?: AbortSignal) => request<JobResponse>(
     `${API_PREFIX}/jobs/${pathId(id)}`,
-    decodeJobResponse,
+    decodeJobResponse, { signal, cache: 'no-store' },
+  ),
+  jobOutputs: (id: string, signal?: AbortSignal) => request<JobOutputsResponse>(
+    `${API_PREFIX}/jobs/${pathId(id)}/outputs`, decodeJobOutputsResponse, { signal, cache: 'no-store' },
   ),
   checkpointJob: (id: string) =>
     request<JobResponse>(

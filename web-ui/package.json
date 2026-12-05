@@ -18,7 +18,16 @@
     "benchmark": "vitest bench --run"
   },
   "dependencies": {
+    "@codemirror/autocomplete": "6.20.4",
+    "@codemirror/lang-python": "6.2.1",
+    "@codemirror/lang-sql": "6.10.0",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/lint": "6.9.8",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.2",
+    "@lezer/highlight": "1.2.5",
     "@xyflow/react": "12.11.2",
+    "codemirror": "6.0.2",
     "react": "19.2.7",
     "react-dom": "19.2.7"
   },

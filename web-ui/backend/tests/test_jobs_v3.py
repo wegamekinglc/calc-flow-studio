@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import queue
 import time
 from hashlib import sha256
 from os import DirEntry
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 
 import pyarrow.parquet as pq
@@ -430,6 +432,74 @@ def test_cancel_produces_a_persistent_terminal_status(
 
     assert controlled_manager.get_job(started.id).status is RunStatus.CANCELLED
     assert controlled_manager.list_jobs()[0].id == started.id
+
+
+@pytest.mark.parametrize("action", ["startup", "checkpoint", "shutdown"])
+def test_cancel_interrupts_a_native_operation_with_full_command_queue(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    entered = Event()
+    settled = Event()
+    native_cancelled = Event()
+
+    class HeldJob:
+        def status(self) -> dict[str, str]:
+            return {"state": "draining" if action == "shutdown" else "running"}
+
+        async def hold_operation(self) -> None:
+            entered.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                settled.set()
+
+        trigger_checkpoint_async = shutdown_async = hold_operation
+
+        async def cancel_async(self) -> SimpleNamespace:
+            native_cancelled.set()
+            return SimpleNamespace(state="cancelled", cause="explicit_cancel")
+
+    class Runner:
+        def __init__(self, _plan: object) -> None:
+            pass
+
+        async def start_async(self) -> HeldJob:
+            job = HeldJob()
+            if action == "startup":
+                await job.hold_operation()
+            return job
+
+    monkeypatch.setattr(run_manager_module, "StreamingRunner", Runner)
+    (tmp_path / "input.json").write_text('{"value": 1}\n')
+    manager = RunManager(
+        use_processes=False, checkpoint_directory=tmp_path / "checkpoints"
+    )
+    app = create_app(project_directory=tmp_path / "projects", run_manager=manager)
+
+    with TestClient(app) as client:
+        assert (
+            client.post("/api/v3/projects", json=_stream_project(tmp_path)).status_code
+            == 201
+        )
+        started = client.post("/api/v3/jobs", json={"project_id": "stream_project"})
+        assert started.status_code == 202, started.text
+        job_id = started.json()["id"]
+        path = f"/api/v3/jobs/{job_id}"
+        if action != "startup":
+            assert client.post(f"{path}/{action}").status_code == 200
+        assert entered.wait(3)
+        for _ in range(16):
+            assert client.post(f"{path}/checkpoint").status_code == 200
+        saturated = client.post(f"{path}/checkpoint")
+        assert saturated.status_code == 422
+        assert "command queue is full" in saturated.json()["detail"]
+
+        cancelled = client.post(f"{path}/cancel")
+        assert cancelled.status_code == 200, cancelled.text
+        _wait_for_status(manager, job_id, RunStatus.CANCELLED)
+        assert native_cancelled.is_set() == (action != "startup")
+        assert settled.is_set()
+        assert client.post(f"{path}/cancel").json()["status"] == "cancelled"
 
 
 def test_batch_projects_cannot_start_continuous_jobs(tmp_path: Path) -> None:

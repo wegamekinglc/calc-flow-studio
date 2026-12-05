@@ -49,6 +49,78 @@ state.
 serialization used by application code. Executable UDFs and provider callbacks
 are registered in a trusted runtime and are not embedded in the saved graph.
 
+## Choose SQL or Python
+
+Choose **SQL** to work with the graph and edit SQL in the node inspector.
+Choose **Python** to edit a `calculate(inputs)` function. Input tables get their
+schemas from the project bindings. Batch also infers a missing schema from its
+saved input data. For Stream, define the schema in the source or bound port
+settings. Use table field names in expressions and return a mapping of named
+results. Drop, rename, or derive fields with `table.select(...)`. For a
+configured file sink, `output(table, format="parquet")` sets the output
+format. Studio compiles the calculation and lays out the graph when you
+validate or run it.
+Python runs with the permissions of the Studio process. Drafts are kept in
+the current browser, and saved or exported project documents carry the built
+graph.
+
+The SQL and Python editors highlight syntax, suggest completions as you type
+or on `Ctrl+Space`, and show syntax errors with the available line and column.
+Syntax checking uses Calc Flow's SQL parser or Python's compiler. The **Batch**
+and **Stream** runtime choices are available in either authoring language.
+
+## Run the strategy market value example
+
+Click **Load example** next to **New** in the toolbar. Select **Strategy market
+value · SQL (batch)** or **Strategy market value · Streaming**. Either opens a fresh
+editable draft. Use the **Batch** and **Stream** buttons under **Runtime
+mode** to open the other engine's example. Use **Save** when you want the draft
+in the project list. Running or validating a draft keeps it out of that list.
+The example uses three packaged Parquet inputs.
+
+- `initial_positions.parquet` is the opening cross-section. It has one row per
+  contract with no event time or sequence. ALPHA starts at 3 and BETA at −2.
+  The `apply_initial_positions` node uses the snapshot as a fixed lookup by
+  contract. The saved graph carries the lookup rows in its SQL.
+- `market_quotes/` and `trade_flows/` hold two independent event histories with
+  their own timestamps and sequences. Each quote time has prices for both
+  contracts. The trade flow carries signed quantities to add to the position.
+
+Select **Python** to edit the same example using Calc Flow's Python API.
+The Python graph uses a native cumulative sum, ASOF Join, and a tumbling window
+for totals in either runtime mode. The **SQL** example uses SQL expressions for
+the finite batch aggregation.
+
+- **SQL (batch)** calculates cumulative trade quantities with a SQL window and
+  sums contract values with `GROUP BY`. Studio reads the event histories into
+  Arrow IPC so the saved batch project carries its input data. Select **Run
+  batch** to see both output tables in **Results preview**.
+- **Streaming** replays the two Parquet event histories in segments two seconds
+  apart, with separate sources and event-time watermarks. It accumulates trades
+  with native rolling sums and aggregates the strategy total by event-time
+  window. Select **Start job**, then **View results** to jump to both output
+  tables as the file sinks commit rows. Use **Cancel job** in the toolbar to
+  stop the replay.
+  The sinks write `contract_market_value/` and `strategy_market_value/`
+  under `.calc-flow-output/<project_id>/runs/<job_id>/`. Each replay uses its
+  own checkpoint state and output directory, including when you rerun the same
+  draft.
+
+Each quote is a valuation point. The backward ASOF Join attaches the latest
+cumulative trade delta for the contract at or before the quote time. At a shared
+timestamp, it selects the largest trade sequence. The example adds that delta
+to the initial position. BETA has no eligible trade at `09:00:01`, so its
+position stays at −2. The one-day ASOF tolerance covers the sample history.
+The calculation multiplies the resulting position by quoted price in cents and
+contract multiplier. Quotes at `09:00:03` revalue the positions with no new trades.
+
+| Valuation time (UTC) | ALPHA (cents) | BETA (cents) | Strategy total (cents) |
+| --- | ---: | ---: | ---: |
+| 09:00:01 | 50,000 | −25,000 | 25,000 |
+| 09:00:02 | 55,000 | −34,500 | 20,500 |
+| 09:00:03 | 60,000 | −36,000 | 24,000 |
+| 09:00:04 | 46,000 | −13,000 | 33,000 |
+
 ## Inspect symbolic calculations
 
 The programs in [examples 09–13](https://github.com/wegamekinglc/calc-flow/blob/main/docs/symbolic-workflows.md) compile symbolic
@@ -94,7 +166,10 @@ stream settings, use graph name `main-pipeline`, source Options
 `{"path":".calc-flow-output","output":"results"}`. Paths resolve relative to
 the backend's working directory; use absolute paths when starting it elsewhere.
 Select **Start job**. This example reaches `completed` and writes Parquet
-outputs containing totals `3` and `7` beneath `.calc-flow-output`.
+outputs containing totals `3` and `7` beneath `.calc-flow-output`. **Streaming
+results** previews committed Parquet sink rows during the job and after it
+finishes. It covers up to 16 recent completed checkpoints and displays up
+to 1,000 rows per output binding, subject to response size limits.
 
 Checkpoint storage requires a graph name containing only ASCII letters,
 numbers, dots, underscores, or dashes. Existing projects using `Main pipeline`
@@ -108,9 +183,12 @@ in the [connector guide](https://github.com/wegamekinglc/calc-flow/blob/main/doc
 shows status, results, and bounded metrics, and resumes event observation after
 a connection interruption.
 
-Use the checkpoint control to await a durable epoch, graceful shutdown to drain
-accepted work, and cancellation to stop work and settle resources. These
-controls correspond to the lifecycle demonstrated by
+Use **Checkpoint** to request a durable epoch and **Graceful stop** to drain
+accepted work. **Cancel job** appears in the toolbar while the job is active
+and remains available during a checkpoint or graceful stop. Studio shows
+**Cancelling…** until the job reaches a terminal state. Reopen the stream
+project to resume observing its active job after a page reload. These controls
+correspond to the lifecycle demonstrated by
 [04_continuous_runtime.py](https://github.com/wegamekinglc/calc-flow/blob/main/examples/04_continuous_runtime.py) and
 [08_streaming_recovery.py](https://github.com/wegamekinglc/calc-flow/blob/main/examples/08_streaming_recovery.py); their in-memory
 Python connector objects are not serialized into Studio projects.

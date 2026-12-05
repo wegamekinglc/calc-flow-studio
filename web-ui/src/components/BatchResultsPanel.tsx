@@ -1,4 +1,5 @@
 import type { RunResponse, ValidationReport } from '../types';
+import { OutputPreviewCard } from './OutputPreviewCard';
 
 interface BatchResultsPanelProps {
   preview: RunResponse | null;
@@ -6,10 +7,6 @@ interface BatchResultsPanelProps {
   busy: boolean;
   onCancel: () => void;
 }
-
-const displayValue = (value: unknown): string =>
-  value === undefined || value === null ? 'null'
-    : typeof value === 'string' ? value : JSON.stringify(value);
 
 export function BatchResultsPanel({ preview, validation, busy, onCancel }: BatchResultsPanelProps) {
   const active = preview?.status === 'pending' || preview?.status === 'running';
@@ -32,19 +29,7 @@ export function BatchResultsPanel({ preview, validation, busy, onCancel }: Batch
       {preview?.status === 'completed' && (
         <div className="output-stack">
           {Object.entries(preview.result.outputs).map(([name, output]) => (
-            <section className="output-card" key={name} aria-label={`Batch output ${name}`}>
-              <header><h3>{name}</h3><span>{output.total_rows.toLocaleString()} rows{output.truncated ? ' · preview truncated' : ''}</span></header>
-              {output.kind === 'table' ? (
-                <div className="table-wrap">
-                  <table aria-label={`${name} rows`}>
-                    <thead><tr>{output.schema.map((field) => <th key={field.name} scope="col">{field.name}<small>{field.type}</small></th>)}</tr></thead>
-                    <tbody>{output.rows.map((row, index) => (
-                      <tr key={index}>{output.schema.map((field) => <td key={field.name}>{displayValue(row[field.name])}</td>)}</tr>
-                    ))}</tbody>
-                  </table>
-                </div>
-              ) : <pre>{JSON.stringify(output.data, null, 2)}</pre>}
-            </section>
+            <OutputPreviewCard key={name} name={name} output={output} mode="Batch" />
           ))}
           {Object.keys(preview.result.outputs).length === 0 && <p>The calculation completed without outputs.</p>}
         </div>

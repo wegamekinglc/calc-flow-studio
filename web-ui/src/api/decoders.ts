@@ -1,6 +1,7 @@
 import type { components } from './schema';
 
 type CapabilitiesResponse = components['schemas']['CapabilitiesResponse'];
+type JobOutputsResponse = components['schemas']['JobOutputsResponse'];
 type JobResponse = components['schemas']['JobResponse'];
 type RunResponse = components['schemas']['RunResponse'];
 type ValidationReport = components['schemas']['ValidationReport'];
@@ -561,9 +562,13 @@ const nullableStringAt = (value: unknown, path: string): void => {
   if (value !== null) stringAt(value, path);
 };
 
-const outputPreviewAt = (value: unknown, path: string): void => {
+const outputPreviewAt = (
+  value: unknown,
+  path: string,
+  kinds: readonly ('table' | 'array')[] = ['table', 'array'],
+): void => {
   const output = objectAt(value, path);
-  const kind = literalAt(output.kind, ['table', 'array'], `${path}.kind`);
+  const kind = literalAt(output.kind, kinds, `${path}.kind`);
   exactKeys(output, kind === 'table'
     ? ['kind', 'total_rows', 'truncated', 'metadata', 'schema', 'rows']
     : ['kind', 'total_rows', 'truncated', 'metadata', 'backend', 'data'], path);
@@ -585,6 +590,16 @@ const outputPreviewAt = (value: unknown, path: string): void => {
   arrayAt(output.rows, `${path}.rows`).forEach((row, index) => {
     jsonAt(objectAt(row, `${path}.rows[${index}]`), `${path}.rows[${index}]`);
   });
+};
+
+export const decodeJobOutputsResponse = (value: unknown): JobOutputsResponse => {
+  const response = objectAt(value, 'job outputs');
+  exactKeys(response, ['outputs'], 'job outputs');
+  const outputs = objectAt(response.outputs, 'job outputs.outputs');
+  Object.entries(outputs).forEach(([name, output]) => {
+    outputPreviewAt(output, `job outputs.outputs.${name}`, ['table']);
+  });
+  return value as JobOutputsResponse;
 };
 
 const previewResultAt = (value: unknown): void => {
@@ -704,3 +719,6 @@ export const decodeJobResponse = (value: unknown): JobResponse => {
   }
   return value as JobResponse;
 };
+
+export const decodeJobList = (value: unknown): JobResponse[] =>
+  arrayAt(value, 'jobs').map(decodeJobResponse);

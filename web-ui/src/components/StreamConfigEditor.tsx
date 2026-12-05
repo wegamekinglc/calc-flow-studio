@@ -14,6 +14,11 @@ interface StreamConfigEditorProps {
   project: EditableProject;
   connectors: readonly ConnectorCapability[];
   onChange: Dispatch<EditableProject>;
+  runtimeBusy?: boolean;
+  exampleModeSwitch?: {
+    disabled: boolean;
+    onChange: Dispatch<EditableProject['runtime']['mode']>;
+  };
 }
 
 interface JsonEditorProps {
@@ -97,6 +102,8 @@ export function StreamConfigEditor({
   project,
   connectors,
   onChange,
+  runtimeBusy = false,
+  exampleModeSwitch,
 }: StreamConfigEditorProps) {
   const sources = connectors.filter(({ kind }) => kind === 'source' || kind === 'both');
   const sinks = connectors.filter(({ kind }) => kind === 'sink' || kind === 'both');
@@ -110,13 +117,20 @@ export function StreamConfigEditor({
     ? project.runtime.options
     : null;
   const streamMode = streamOptions !== null;
+  const positionSnapshotExample = exampleModeSwitch
+    && project.graph.nodes.some(({ id }) => id === 'apply_initial_positions');
   const lateOutput = project.graph.nodes.some(hasLateOutput);
   const outputs = externalOutputs(project.graph);
   const unresolved = project.sinks.filter((sink) => !outputs.some((output) => output.binding === sink.binding));
   const unbound = outputs.filter((output) => !project.sinks.some((sink) => sink.binding === output.binding));
 
   const setMode = (mode: 'batch' | 'stream') => {
-    if (mode === project.runtime.mode || (mode === 'batch' && lateOutput)) return;
+    if (runtimeBusy || mode === project.runtime.mode) return;
+    if (exampleModeSwitch) {
+      if (!exampleModeSwitch.disabled) exampleModeSwitch.onChange(mode);
+      return;
+    }
+    if (mode === 'batch' && lateOutput) return;
     if (mode === 'stream') {
       const source = defaultSource(sources[0]);
       const sink = defaultSink(sinks[0]);
@@ -171,7 +185,8 @@ export function StreamConfigEditor({
         <button
           type="button"
           className={!streamMode ? 'active' : ''}
-          disabled={lateOutput}
+          aria-pressed={!streamMode}
+          disabled={runtimeBusy || (exampleModeSwitch ? exampleModeSwitch.disabled : lateOutput)}
           onClick={() => {
             setMode('batch');
           }}
@@ -181,6 +196,8 @@ export function StreamConfigEditor({
         <button
           type="button"
           className={streamMode ? 'active' : ''}
+          aria-pressed={streamMode}
+          disabled={runtimeBusy || exampleModeSwitch?.disabled}
           onClick={() => {
             setMode('stream');
           }}
@@ -188,6 +205,16 @@ export function StreamConfigEditor({
           Stream
         </button>
       </fieldset>
+      {exampleModeSwitch && <p className="muted">Switching modes opens a fresh copy of this example.</p>}
+      {positionSnapshotExample && (
+        <p className="muted" role="note" aria-label="Strategy market value inputs">
+          Opening positions are a fixed cross-sectional snapshot in <code>initial_positions.parquet</code>.
+          Market quotes and trade flows are separate event streams.
+          {streamMode
+            ? ' Stream replays their Parquet files with event-time processing.'
+            : ' Batch reads the same Parquet history in bulk.'}
+        </p>
+      )}
       {lateOutput && <p className="muted">
         Side output requires stream mode. Keep both output bindings explicit.
         Delivery is checked per sink; ordinary late sinks can repeat after recovery.
