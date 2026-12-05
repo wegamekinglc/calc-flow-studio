@@ -1,0 +1,115 @@
+name: Calc Flow Studio package release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - calc-flow-studio-v*
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  package:
+    name: Build and verify the Studio wheel
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version-file: .python-version
+      - name: Validate release version and tag
+        id: version
+        shell: bash
+        run: |
+          args=()
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            git fetch --no-tags origin main
+            test "$(git cat-file -t "$GITHUB_REF")" = tag
+            test "$(git rev-parse "${GITHUB_REF}^{commit}")" = "$GITHUB_SHA"
+            test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+            args+=(--tag "$GITHUB_REF_NAME")
+          fi
+          version=$(python web-ui/scripts/verify_release_version.py "${args[@]}")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Install uv
+        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+        with:
+          enable-cache: true
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 20.20.0
+          cache: npm
+          cache-dependency-path: web-ui/package-lock.json
+      - name: Build the Studio wheel
+        shell: bash
+        env:
+          STUDIO_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          npm --prefix web-ui ci
+          npm --prefix web-ui run build:wheel
+          git diff --exit-code -- schemas/project-v3.schema.json web-ui/openapi.json web-ui/src/api/schema.d.ts
+          wheels=(dist/*.whl)
+          test "${#wheels[@]}" -eq 1
+          test "${wheels[0]}" = "dist/calc_flow_studio-${STUDIO_VERSION}-py3-none-any.whl"
+      - name: Check package metadata
+        run: uvx twine check --strict dist/*.whl
+      - name: Install and smoke-test the Studio wheel
+        run: |
+          wheel_env="$RUNNER_TEMP/calc-flow-studio-wheel"
+          uv venv --python 3.13 "$wheel_env"
+          uv pip install --python "$wheel_env/bin/python" --only-binary calc-flow-python \
+            --constraint web-ui/api-schema-constraints.txt dist/*.whl httpx2 packaging
+          test -x "$wheel_env/bin/calc-flow-web"
+          script="$PWD/web-ui/scripts/verify_installed_wheel.py"
+          cd "$RUNNER_TEMP"
+          "$wheel_env/bin/python" "$script"
+      - name: Record verified wheel checksum
+        working-directory: dist
+        run: sha256sum -- *.whl > SHA256SUMS
+      - name: Upload the verified wheel
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: studio-python-distribution
+          path: |
+            dist/*.whl
+            dist/SHA256SUMS
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+
+  publish:
+    name: Publish calc-flow-studio to PyPI
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/calc-flow-studio/
+    permissions:
+      id-token: write
+    steps:
+      - name: Download the verified wheel
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: studio-python-distribution
+          path: dist
+      - name: Confirm the wheel checksum
+        shell: bash
+        working-directory: dist
+        run: |
+          mv SHA256SUMS ..
+          sha256sum --strict --check ../SHA256SUMS
+      - name: Publish the verified wheel
+        uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # release/v1
+        with:
+          packages-dir: dist

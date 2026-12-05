@@ -4,13 +4,12 @@
 Calc Flow. It requires `calc-flow-python>=2026.12.1,<2027` and serves
 the batch-preview and continuous-job APIs under `/api/v3`.
 
-Studio is built as a separate wheel and is not published to PyPI. Follow the
-repository [README](../../README.md#requirements) to create the environment
-with the core wheel and this package, including the React assets.
-Then start the loopback-only service from the repository root:
+Install a published Studio wheel with uv and start the loopback-only service
+from your working directory. The wheel includes the React assets.
 
 ```bash
-uv run --no-sync --package calc-flow-studio calc-flow-web
+uv tool install --python 3.13 calc-flow-studio
+calc-flow-web
 ```
 
 Open `http://127.0.0.1:8765`. The server rejects non-loopback hosts by default.
@@ -18,9 +17,9 @@ HTTP clients can read a launch-specific token from `GET /api/v3/session` and
 send it as `X-Calc-Flow-Session` on `POST`, `PUT`, `PATCH`, and `DELETE` requests.
 The browser client handles this automatically. Cross-origin requests must come
 from the local Studio development origin.
-See the local [Studio guide](../../docs/studio-guide.md) for execution and
-configuration, and [installation instructions](../../README.md#requirements)
-for upgrading the core dependency or installing a source-built wheel.
+See the [Studio guide](https://github.com/wegamekinglc/calc-flow-studio/blob/main/docs/studio-guide.md)
+for execution and configuration, and the [development requirements](https://github.com/wegamekinglc/calc-flow-studio#requirements)
+for installing a source-built core wheel.
 
 `GET /api/v3/examples/strategy-market-value?mode=batch` returns a fresh editable
 project backed by a packaged Parquet opening-position snapshot and two Parquet

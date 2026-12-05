@@ -6,6 +6,7 @@ __pycache__/
 .ruff_cache/
 .idea
 target/
+/dist/
 web-ui/coverage
 web-ui/dist
 web-ui/backend/src/calc_flow_studio/static
