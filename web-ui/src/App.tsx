@@ -715,6 +715,18 @@ export default function App() {
     setValidation(null);
   };
 
+  const importParquetSource = (key: string, input: string, data: string) => {
+    const index = sourceDraftsRef.current.findIndex((draft) => draft.key === key);
+    if (index < 0 || projectRef.current.runtime.mode !== 'batch') return;
+    updateProject((current) => ({
+      ...current,
+      data_sources: current.data_sources.map((source, currentIndex) =>
+        currentIndex === index ? { ...source, input, format: 'arrow_ipc', data } : source,
+      ),
+    }));
+    updateDataSourceData(index, data);
+  };
+
   const loadDataSourceFile = async (index: number, file: File) => {
     const draftKey = sourceDraftsRef.current[index]?.key;
     const format = projectRef.current.data_sources[index]?.format;
@@ -1050,6 +1062,7 @@ export default function App() {
               onRemove={removeDataSource}
               onFieldChange={updateDataSourceField}
               onDataChange={updateDataSourceData}
+              onImportParquet={importParquetSource}
               onLoadFile={(index, file) => void loadDataSourceFile(index, file)}
             />
           )}

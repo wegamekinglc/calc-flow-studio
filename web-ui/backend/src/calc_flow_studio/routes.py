@@ -49,6 +49,12 @@ from calc_flow_studio.models import (
     ValidationReport,
 )
 from calc_flow_studio.models import ProjectDocument as ProjectDocumentResponse
+from calc_flow_studio.parquet_import import (
+    MAX_PARQUET_UPLOAD_BYTES,
+    ParquetImportLimit,
+    ParquetImportResponse,
+    run_parquet_conversion,
+)
 from calc_flow_studio.run_manager import (
     CapabilitySnapshotError,
     RunManagerError,
@@ -292,6 +298,43 @@ def register_project_routes(
     app: FastAPI, projects: ProjectStoreProtocol, runtime: RuntimeProtocol
 ) -> None:
     """Attach the project CRUD, import/export, and validation routes."""
+
+    parquet_conversion = asyncio.Lock()
+
+    @app.post(
+        f"{API_PREFIX}/data-sources/parquet",
+        response_model=ParquetImportResponse,
+        openapi_extra={
+            "requestBody": {
+                "required": True,
+                "content": {
+                    "application/octet-stream": {
+                        "schema": {"type": "string", "format": "binary"}
+                    }
+                },
+            },
+        },
+    )
+    async def import_parquet(request: Request) -> ParquetImportResponse:
+        if parquet_conversion.locked():
+            raise http_error(429, "Another Parquet import is in progress")
+        async with parquet_conversion:
+            content = await bounded_request_body(
+                request,
+                max_bytes=MAX_PARQUET_UPLOAD_BYTES,
+                label="Parquet upload",
+                size_error=413,
+            )
+            try:
+                return await run_parquet_conversion(content)
+            except ParquetImportLimit as error:
+                raise http_error(413, str(error)) from error
+            except TimeoutError as error:
+                raise http_error(
+                    422, "Parquet conversion exceeded its time limit"
+                ) from error
+            except (ValueError, OSError) as error:
+                raise http_error(422, "Could not read the Parquet file") from error
 
     async def stored_project(project_id: str) -> ProjectDocument:
         return await _execution_project(projects, project_id)

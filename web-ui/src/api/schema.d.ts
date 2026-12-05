@@ -38,6 +38,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v3/data-sources/parquet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import Parquet */
+        post: operations["import_parquet_api_v3_data_sources_parquet_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v3/examples/strategy-market-value": {
         parameters: {
             query?: never;
@@ -976,6 +993,26 @@ export interface components {
         /** @enum {string} */
         OutputFinalityValue: "per_row_final" | "group_final_append_only" | "unproven";
         OutputPreview: components["schemas"]["TableOutputPreview"] | components["schemas"]["ArrayOutputPreview"];
+        /** ParquetColumn */
+        ParquetColumn: {
+            /** Name */
+            name: string;
+            /** Nullable */
+            nullable: boolean;
+            /** Type */
+            type: string;
+        };
+        /** ParquetImportResponse */
+        ParquetImportResponse: {
+            /** Data */
+            data: string;
+            /** Rows */
+            rows: (string | null)[][];
+            /** Schema Fields */
+            schema_fields: components["schemas"]["ParquetColumn"][];
+            /** Total Rows */
+            total_rows: number;
+        };
         /** PendingJobResponse */
         PendingJobResponse: {
             /**
@@ -5318,6 +5355,30 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     }[];
+                };
+            };
+        };
+    };
+    import_parquet_api_v3_data_sources_parquet_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParquetImportResponse"];
                 };
             };
         };

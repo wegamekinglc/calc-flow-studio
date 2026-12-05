@@ -19,6 +19,8 @@ import {
   decodeValidationReport,
 } from './decoders';
 
+import type { components } from './schema';
+
 export { ApiContractError };
 
 const API_PREFIX = '/api/v3';
@@ -68,8 +70,8 @@ const detailMessage = (detail: unknown): string | null => {
   return null;
 };
 
-async function launchToken(): Promise<string> {
-  const session = await fetch(`${API_PREFIX}/session`, { cache: 'no-store' });
+async function launchToken(signal?: AbortSignal | null): Promise<string> {
+  const session = await fetch(`${API_PREFIX}/session`, { cache: 'no-store', signal });
   if (!session.ok) throw new ApiError('Could not get Studio launch token', session.status);
   const body: unknown = await session.json();
   if (!body || typeof body !== 'object' || !('token' in body)
@@ -81,7 +83,7 @@ async function launchToken(): Promise<string> {
 
 async function response(path: string, init?: RequestInit): Promise<Response> {
   const token = MUTATING_METHODS.has(init?.method?.toUpperCase() ?? 'GET')
-    ? await launchToken()
+    ? await launchToken(init?.signal)
     : null;
   const response = await fetch(path, {
     ...init,
@@ -195,6 +197,10 @@ export const api = {
     }),
   deleteProject: (id: string) =>
     request<undefined>(`${API_PREFIX}/projects/${pathId(id)}`, null, { method: 'DELETE' }),
+  importParquet: (file: File, signal: AbortSignal) =>
+    request<components['schemas']['ParquetImportResponse']>(`${API_PREFIX}/data-sources/parquet`, null, {
+      method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file, signal,
+    }),
   importProject: (document: string, format: 'json' | 'yaml', replace = false) =>
     request<ProjectDocument>(
       `${API_PREFIX}/projects/import?format=${format}&replace=${String(replace)}`,

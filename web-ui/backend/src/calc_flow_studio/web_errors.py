@@ -151,12 +151,18 @@ def native_error(error: Exception, *, operation: str) -> HTTPException:
     return http_error(status.HTTP_422_UNPROCESSABLE_CONTENT, message)
 
 
-async def bounded_request_body(request: Request) -> bytes:
+async def bounded_request_body(
+    request: Request,
+    *,
+    max_bytes: int = MAX_PROJECT_IMPORT_BYTES,
+    label: str = "project import",
+    size_error: int = status.HTTP_422_UNPROCESSABLE_CONTENT,
+) -> bytes:
     declared_lengths = request.headers.getlist("content-length")
     if len(declared_lengths) > 1:
         raise http_error(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "project import must contain at most one Content-Length header",
+            f"{label} must contain at most one Content-Length header",
         )
     if declared_lengths:
         try:
@@ -164,20 +170,20 @@ async def bounded_request_body(request: Request) -> bytes:
         except ValueError as error:
             raise http_error(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
-                "project import Content-Length must be an integer",
+                f"{label} Content-Length must be an integer",
             ) from error
-        if length < 0 or length > MAX_PROJECT_IMPORT_BYTES:
+        if length < 0 or length > max_bytes:
             raise http_error(
-                status.HTTP_422_UNPROCESSABLE_CONTENT,
-                f"project import exceeds the {MAX_PROJECT_IMPORT_BYTES} byte limit",
+                size_error,
+                f"{label} exceeds the {max_bytes} byte limit",
             )
 
     content = bytearray()
     async for chunk in request.stream():
-        if len(content) + len(chunk) > MAX_PROJECT_IMPORT_BYTES:
+        if len(content) + len(chunk) > max_bytes:
             raise http_error(
-                status.HTTP_422_UNPROCESSABLE_CONTENT,
-                f"project import exceeds the {MAX_PROJECT_IMPORT_BYTES} byte limit",
+                size_error,
+                f"{label} exceeds the {max_bytes} byte limit",
             )
         content.extend(chunk)
     return bytes(content)

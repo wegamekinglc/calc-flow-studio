@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 
 import type { DataSourceSpec } from '../types';
+import { ParquetImportDialog } from './ParquetImportDialog';
 import { DataSourceDialog } from './DataSourceDialog';
 import {
   DATA_SOURCE_FORMATS,
@@ -21,6 +22,7 @@ export interface DataSourceEditorProps {
     value: string,
   ) => void;
   readonly onDataChange: (index: number, value: string) => void;
+  readonly onImportParquet?: (key: string, input: string, data: string) => void;
   readonly onLoadFile: (index: number, file: File) => void;
 }
 
@@ -65,8 +67,12 @@ export function DataSourceEditor({
   onFieldChange,
   onDataChange,
   onLoadFile,
+  onImportParquet,
 }: DataSourceEditorProps) {
   const [activeEditor, setActiveEditor] = useState<ActiveEditor | null>(null);
+  const [parquet, setParquet] = useState<{ key: string; file: File } | null>(null);
+  const parquetIndex = parquet ? drafts.findIndex((draft) => draft.key === parquet.key) : -1;
+  const parquetSource = sources[parquetIndex];
   const restoreFocusRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
@@ -216,10 +222,37 @@ export function DataSourceEditor({
                   }}
                 />
               </label>
+              {onImportParquet && draft && (
+                <label className="file-button">
+                  Import Parquet
+                  <input
+                    type="file"
+                    accept=".parquet,application/vnd.apache.parquet"
+                    aria-label={`Import Parquet ${number}`}
+                    disabled={busy || editorPending}
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      if (file) setParquet({ key: draft.key, file });
+                      event.target.value = '';
+                    }}
+                  />
+                </label>
+              )}
             </article>
           );
         })}
       </div>
+      {parquet && parquetSource && (
+        <ParquetImportDialog
+          file={parquet.file}
+          input={parquetSource.input}
+          onClose={() => setParquet(null)}
+          onConfirm={(input, data) => {
+            onImportParquet?.(parquet.key, input, data);
+            setParquet(null);
+          }}
+        />
+      )}
       {activeEditor && (
         <DataSourceDialog
           key={activeEditor.key}

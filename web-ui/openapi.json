@@ -1436,6 +1436,75 @@
           }
         ]
       },
+      "ParquetColumn": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "nullable": {
+            "title": "Nullable",
+            "type": "boolean"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "nullable"
+        ],
+        "title": "ParquetColumn",
+        "type": "object"
+      },
+      "ParquetImportResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "title": "Data",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "schema_fields": {
+            "items": {
+              "$ref": "#/components/schemas/ParquetColumn"
+            },
+            "title": "Schema Fields",
+            "type": "array"
+          },
+          "total_rows": {
+            "title": "Total Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "schema_fields",
+          "rows",
+          "total_rows",
+          "data"
+        ],
+        "title": "ParquetImportResponse",
+        "type": "object"
+      },
       "PendingJobResponse": {
         "additionalProperties": false,
         "properties": {
@@ -12474,6 +12543,35 @@
           }
         },
         "summary": "Get Catalog"
+      }
+    },
+    "/api/v3/data-sources/parquet": {
+      "post": {
+        "operationId": "import_parquet_api_v3_data_sources_parquet_post",
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParquetImportResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Import Parquet"
       }
     },
     "/api/v3/examples/strategy-market-value": {
