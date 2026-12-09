@@ -5544,6 +5544,33 @@ export interface operations {
                     "application/json": components["schemas"]["ParquetImportResponse"];
                 };
             };
+            /** @description Parquet upload or converted result exceeds its size limit */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParquetImportErrorResponse"];
+                };
+            };
+            /** @description Parquet content is invalid or conversion timed out */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParquetImportErrorResponse"];
+                };
+            };
+            /** @description Another Parquet import is in progress */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParquetImportErrorResponse"];
+                };
+            };
             /** @description Converter memory limit could not be installed */
             503: {
                 headers: {

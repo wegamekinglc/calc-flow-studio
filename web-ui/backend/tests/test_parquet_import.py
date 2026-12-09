@@ -76,6 +76,20 @@ def test_parquet_import_preserves_arrow_values_and_bounds_requests(
         )
 
 
+def test_parquet_import_openapi_declares_error_responses(tmp_path: Path) -> None:
+    app = create_app(
+        project_directory=tmp_path, run_manager=RunManager(use_processes=False)
+    )
+
+    responses = app.openapi()["paths"]["/api/v3/data-sources/parquet"]["post"][
+        "responses"
+    ]
+    for code in ("413", "422", "429", "503"):
+        assert responses[code]["content"]["application/json"]["schema"] == {
+            "$ref": "#/components/schemas/ParquetImportErrorResponse"
+        }
+
+
 def test_worker_memory_limit_is_enforced_before_decoding() -> None:
     parquet = pa.BufferOutputStream()
     pq.write_table(pa.table({"value": [42]}), parquet)

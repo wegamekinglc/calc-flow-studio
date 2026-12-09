@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ApiContractError } from '../api/client';
+import { ApiContractError, ApiError } from '../api/client';
 import type { JobResponse, StreamAsofJoinMetrics, StreamJoinMetrics } from '../types';
 import { useJobEvents } from './useJobEvents';
 import { at } from '../types';
@@ -9,8 +9,10 @@ import { at } from '../types';
 const eventTypes = ['state', 'progress', 'checkpoint', 'terminal'];
 
 class FakeEventSource {
+  static readonly CLOSED = 2;
   static instances: FakeEventSource[] = [];
 
+  readyState = 0;
   readonly close = vi.fn();
   readonly removeEventListener = vi.fn((type: string, listener: EventListener) => {
     this.listeners.get(type)?.delete(listener);
@@ -245,6 +247,60 @@ describe('useJobEvents', () => {
       for (const { resolve } of requests) resolve(new Response(JSON.stringify(job('running'))));
     });
     expect(onUpdate).not.toHaveBeenCalled();
+  });
+
+  it('refreshes immediately when the first stream error leaves the source closed', async () => {
+    const onUpdate = vi.fn();
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(job('running'))),
+    );
+    vi.stubGlobal('EventSource', FakeEventSource);
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderHook(() => {
+      useJobEvents('job-1', onUpdate, vi.fn(), vi.fn());
+    });
+    const source = at(FakeEventSource.instances);
+    source.readyState = FakeEventSource.CLOSED;
+    act(() => {
+      source.emit('error');
+    });
+
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledWith(job('running')));
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(source.close).toHaveBeenCalledOnce();
+  });
+
+  it('stops observing a job whose status request reports 404', async () => {
+    vi.useFakeTimers();
+    const onUpdate = vi.fn();
+    const onError = vi.fn();
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ detail: 'Job not found' }), { status: 404 }),
+    );
+    vi.stubGlobal('EventSource', FakeEventSource);
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderHook(() => {
+      useJobEvents('job-1', onUpdate, vi.fn(), onError);
+    });
+    const source = at(FakeEventSource.instances);
+    source.readyState = FakeEventSource.CLOSED;
+    await act(async () => {
+      source.emit('error');
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(onError).toHaveBeenCalledOnce();
+    const error = at(onError.mock.calls)[0] as ApiError;
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error.status).toBe(404);
+    expect(onUpdate).not.toHaveBeenCalled();
+    expect(source.close).toHaveBeenCalledOnce();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 
   it('falls back to polling after two consecutive stream errors', async () => {

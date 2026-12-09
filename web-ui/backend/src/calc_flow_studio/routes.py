@@ -356,10 +356,22 @@ def register_project_routes(
         f"{API_PREFIX}/data-sources/parquet",
         response_model=ParquetImportResponse,
         responses={
+            413: {
+                "description": "Parquet upload or converted result exceeds its size limit",
+                "model": ParquetImportErrorResponse,
+            },
+            422: {
+                "description": "Parquet content is invalid or conversion timed out",
+                "model": ParquetImportErrorResponse,
+            },
+            status.HTTP_429_TOO_MANY_REQUESTS: {
+                "description": "Another Parquet import is in progress",
+                "model": ParquetImportErrorResponse,
+            },
             status.HTTP_503_SERVICE_UNAVAILABLE: {
                 "description": "Converter memory limit could not be installed",
                 "model": ParquetImportErrorResponse,
-            }
+            },
         },
         openapi_extra={
             "requestBody": {

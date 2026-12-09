@@ -12922,6 +12922,36 @@
             },
             "description": "Successful Response"
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParquetImportErrorResponse"
+                }
+              }
+            },
+            "description": "Parquet upload or converted result exceeds its size limit"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParquetImportErrorResponse"
+                }
+              }
+            },
+            "description": "Parquet content is invalid or conversion timed out"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParquetImportErrorResponse"
+                }
+              }
+            },
+            "description": "Another Parquet import is in progress"
+          },
           "503": {
             "content": {
               "application/json": {

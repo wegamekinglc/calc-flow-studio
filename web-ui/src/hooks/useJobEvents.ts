@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import type { Dispatch } from 'react';
 
-import { api, ApiContractError, pathId } from '../api/client';
+import { api, ApiContractError, ApiError, pathId } from '../api/client';
 import { isTerminalJobStatus } from '../jobStatusModel';
 import type { JobEvent, JobResponse } from '../types';
 
@@ -11,7 +11,7 @@ export function useJobEvents(
   jobId: string | null,
   onUpdate: Dispatch<JobResponse>,
   onEvent: Dispatch<JobEvent>,
-  onError: Dispatch<ApiContractError>,
+  onError: Dispatch<Error>,
 ): void {
   useEffect(() => {
     if (!jobId) return;
@@ -62,7 +62,10 @@ export function useJobEvents(
         }
       } catch (error) {
         if (!isLive()) return;
-        if (error instanceof ApiContractError) {
+        if (
+          error instanceof ApiContractError
+          || (error instanceof ApiError && error.status === 404)
+        ) {
           stop();
           onError(error);
         }
@@ -114,7 +117,7 @@ export function useJobEvents(
     const handleError = () => {
       if (!isLive() || closed) return;
       consecutiveErrors += 1;
-      if (consecutiveErrors < 2) return;
+      if (source.readyState !== EventSource.CLOSED && consecutiveErrors < 2) return;
       closeSource();
       queueRefresh();
     };
