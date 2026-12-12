@@ -1,3 +1,4 @@
+import { Workflow, CodeXml } from 'lucide-react';
 import { useRef, type KeyboardEvent } from 'react';
 
 export type AuthoringLanguage = 'sql' | 'python';
@@ -9,7 +10,7 @@ interface AuthoringTabsProps {
 }
 
 const tabs = [
-  { language: 'sql', label: 'SQL' },
+  { language: 'sql', label: '计算图 · SQL' },
   { language: 'python', label: 'Python' },
 ] as const;
 
@@ -31,8 +32,10 @@ export function AuthoringTabs({ language, disabled, onChange }: AuthoringTabsPro
 
   return (
     <div className="authoring-selector">
-      <span className="eyebrow" id="studio-authoring-label">Authoring language</span>
-      <div className="segmented-control" role="tablist" aria-labelledby="studio-authoring-label" onKeyDown={onKeyDown}>
+      <span className="sr-label" id="studio-authoring-label">
+        编写方式
+      </span>
+      <div className="segments" role="tablist" aria-labelledby="studio-authoring-label" onKeyDown={onKeyDown}>
         {tabs.map(({ language: id, label }) => (
           <button
             key={id}
@@ -45,10 +48,11 @@ export function AuthoringTabs({ language, disabled, onChange }: AuthoringTabsPro
             aria-controls={`studio-authoring-panel-${id}`}
             aria-selected={language === id}
             tabIndex={language === id ? 0 : -1}
-            className={language === id ? 'active' : ''}
+            className={language === id ? 'on' : ''}
             disabled={disabled}
             onClick={() => onChange(id)}
           >
+            {id === 'sql' ? <Workflow /> : <CodeXml />}
             {label}
           </button>
         ))}

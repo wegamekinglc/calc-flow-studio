@@ -305,18 +305,28 @@ def _graph(mode: Literal["batch", "stream"]) -> dict:
     return {"name": "strategy-market-value", "nodes": nodes, "edges": edges}
 
 
-def _batch_source(binding: str, path: Path) -> dict:
-    # Project-v3 batch data sources store Arrow IPC. Materialize it from the
-    # same Parquet fixture that the streaming file connector reads directly.
-    table = pq.read_table(path, partitioning=None)
+def example_tables() -> dict[Path, pa.Table]:
+    """The finite inputs used by the calculation and the sample catalog."""
+    return {
+        path: pq.read_table(path, partitioning=None)
+        for path in (_QUOTES, _TRADES, _INITIAL_POSITIONS)
+    }
+
+
+def encode_example_table(table: pa.Table) -> str:
+    """Keep the catalog and the project-v3 example byte-identical for lineage."""
     buffer = pa.BufferOutputStream()
     with pa.ipc.new_stream(buffer, table.schema) as writer:
         writer.write_table(table)
+    return b64encode(buffer.getvalue()).decode("ascii")
+
+
+def _batch_source(binding: str, path: Path) -> dict:
     return {
         "id": path.name,
         "input": binding,
         "format": "arrow_ipc",
-        "data": b64encode(buffer.getvalue()).decode("ascii"),
+        "data": encode_example_table(pq.read_table(path, partitioning=None)),
     }
 
 

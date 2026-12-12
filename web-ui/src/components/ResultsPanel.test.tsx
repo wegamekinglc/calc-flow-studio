@@ -54,14 +54,14 @@ describe('ResultsPanel', () => {
       />,
     );
 
-    expect(screen.getByText('Job observatory')).toBeInTheDocument();
+    expect(screen.getByText('任务监控')).toBeInTheDocument();
     expect(screen.getByText('7')).toBeInTheDocument();
-    expect(screen.getByText('42 rows')).toBeInTheDocument();
-    expect(screen.getByText('3 envelopes')).toBeInTheDocument();
-    expect(screen.getByText('12 rows · 2,048 bytes')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Checkpoint' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Graceful stop' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByText('42 行')).toBeInTheDocument();
+    expect(screen.getByText('3 个消息包')).toBeInTheDocument();
+    expect(screen.getByText('12 行 · 2,048 字节')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '创建检查点' }));
+    fireEvent.click(screen.getByRole('button', { name: '平稳停止' }));
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
     expect(onCheckpoint).toHaveBeenCalledOnce();
     expect(onShutdown).toHaveBeenCalledOnce();
     expect(onCancel).toHaveBeenCalledOnce();
@@ -89,7 +89,7 @@ describe('ResultsPanel', () => {
       />,
     );
 
-    expect(screen.getByText('Graph needs attention')).toBeInTheDocument();
+    expect(screen.getByText('计算图存在问题')).toBeInTheDocument();
     expect(screen.getByText('bad expression')).toBeInTheDocument();
   });
 
@@ -114,12 +114,12 @@ describe('ResultsPanel', () => {
 
     expect(screen.getByText('worker_failed')).toBeInTheDocument();
     expect(screen.getByText('worker exited unexpectedly')).toBeInTheDocument();
-    const metrics = screen.getByRole('region', { name: 'Continuous job metrics' });
-    expect(within(metrics).getByText('failed', { exact: true })).toBeInTheDocument();
-    expect(within(metrics).getByText('42 rows')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Checkpoint' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Graceful stop' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    const metrics = screen.getByRole('region', { name: '流处理任务指标' });
+    expect(within(metrics).getByText('运行失败', { exact: true })).toBeInTheDocument();
+    expect(within(metrics).getByText('42 行')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '创建检查点' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '平稳停止' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '取消' })).toBeDisabled();
   });
 
   it('refreshes committed rows while the job runs and reads the final snapshot', async () => {
@@ -155,11 +155,11 @@ describe('ResultsPanel', () => {
       onCancel: vi.fn(),
     };
     const { rerender } = render(<ResultsPanel {...props} job={runningJob} />);
-    const results = within(screen.getByRole('region', { name: 'Streaming results' }));
-    expect(results.getByText('Waiting for committed rows from file sinks…')).toBeInTheDocument();
+    const results = within(screen.getByRole('region', { name: '流式结果' }));
+    expect(results.getByText('正在等待文件输出提交数据…')).toBeInTheDocument();
 
     await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-    const contract = within(results.getByRole('table', { name: 'by_contract rows' }));
+    const contract = within(results.getByRole('table', { name: 'by_contract 行' }));
     expect(contract.getByRole('cell', { name: '125' })).toBeInTheDocument();
 
     await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
@@ -172,8 +172,8 @@ describe('ResultsPanel', () => {
       finished_at: '2026-01-01T00:00:09Z',
     };
     await act(async () => { rerender(<ResultsPanel {...props} job={completedJob} />); });
-    const total = within(results.getByRole('region', { name: 'Stream output strategy_total' }));
-    expect(total.getByText('1,200 rows · preview truncated')).toBeInTheDocument();
+    const total = within(results.getByRole('region', { name: '流处理输出 strategy_total' }));
+    expect(total.getByText('1,200 行 · 预览已截断')).toBeInTheDocument();
     expect(total.getByRole('cell', { name: '9007199254740993' })).toBeInTheDocument();
     expect(results.queryByRole('alert')).toBeNull();
     await act(async () => { await vi.advanceTimersByTimeAsync(1000); });

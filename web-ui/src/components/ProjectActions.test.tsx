@@ -23,20 +23,20 @@ describe('ProjectActions', () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'New' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Load example' }));
-    expect(screen.getByRole('dialog', { name: 'Load example' })).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('dialog', { name: 'Load example' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Load example' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Strategy market value · Streaming' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Export JSON' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Export YAML' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(screen.getByRole('button', { name: '新建指标' }));
+    fireEvent.click(screen.getByRole('button', { name: '加载示例' }));
+    expect(screen.getByRole('dialog', { name: '加载示例' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+    expect(screen.queryByRole('dialog', { name: '加载示例' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '加载示例' }));
+    fireEvent.click(screen.getByRole('button', { name: '策略市值 · 流处理' }));
+    fireEvent.click(screen.getByRole('button', { name: '导出 JSON' }));
+    fireEvent.click(screen.getByRole('button', { name: '导出 YAML' }));
+    fireEvent.click(screen.getByRole('button', { name: '删除指标' }));
     const file = new File(['name: Imported\n'], 'project.yaml', {
       type: 'application/yaml',
     });
-    fireEvent.change(screen.getByLabelText('Import project'), {
+    fireEvent.change(screen.getByLabelText('导入项目'), {
       target: { files: [file] },
     });
 
@@ -62,10 +62,10 @@ describe('ProjectActions', () => {
       />,
     );
 
-    expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Export JSON' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Export YAML' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Load example' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '删除指标' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '导出 JSON' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '导出 YAML' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '加载示例' })).toBeDisabled();
   });
 
   it('replaces the file input after importing without mutating the event target', () => {
@@ -82,12 +82,12 @@ describe('ProjectActions', () => {
         onImport={onImport}
       />,
     );
-    const input = screen.getByLabelText('Import project');
+    const input = screen.getByLabelText('导入项目');
     const file = new File(['{}'], 'project.json', { type: 'application/json' });
 
     fireEvent.change(input, { target: { files: [file] } });
 
     expect(onImport).toHaveBeenCalledWith(file);
-    expect(screen.getByLabelText('Import project')).not.toBe(input);
+    expect(screen.getByLabelText('导入项目')).not.toBe(input);
   });
 });

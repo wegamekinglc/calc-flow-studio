@@ -61,9 +61,9 @@ describe('SQL input aliases', () => {
 
   it('validates committed alias text without changing the saved value', () => {
     expect(validateInputAlias('', 'left', ['left', 'right']))
-      .toBe('Input alias is required');
+      .toBe('输入别名不能为空');
     expect(validateInputAlias(' right ', 'left', ['left', 'right']))
-      .toBe('Input aliases must be unique');
+      .toBe('输入别名不能重复');
     expect(validateInputAlias(' lhs ', 'left', ['left', 'right'])).toBeNull();
   });
 

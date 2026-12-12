@@ -31,7 +31,7 @@ describe('NodeInspector', () => {
       />,
     );
 
-    fireEvent.change(screen.getByLabelText('Filter expression'), {
+    fireEvent.change(screen.getByLabelText('过滤条件'), {
       target: { value: 'a > 0' },
     });
     expect(onChange).toHaveBeenLastCalledWith({
@@ -90,10 +90,10 @@ describe('NodeInspector', () => {
       />,
     );
 
-    expect(screen.getByText('External provider')).toBeInTheDocument();
+    expect(screen.getByText('外部提供方')).toBeInTheDocument();
     expect(screen.getByText('trusted · lookup · v2')).toBeInTheDocument();
-    expect(screen.queryByText('in · input')).not.toBeInTheDocument();
-    expect(screen.getByText('out · rows')).toBeInTheDocument();
+    expect(screen.queryByText('输入 · input')).not.toBeInTheDocument();
+    expect(screen.getByText('输出 · rows')).toBeInTheDocument();
   });
 
   it('shows only configured schema ports for an external sink', () => {
@@ -129,8 +129,8 @@ describe('NodeInspector', () => {
       />,
     );
 
-    expect(screen.getByText('in · rows')).toBeInTheDocument();
-    expect(screen.queryByText('out · output')).not.toBeInTheDocument();
+    expect(screen.getByText('输入 · rows')).toBeInTheDocument();
+    expect(screen.queryByText('输出 · output')).not.toBeInTheDocument();
   });
 
   it.each(['sql', 'snapshot_sql'] as const)('edits %s queries and independent alias rows', (kind) => {
@@ -159,11 +159,11 @@ describe('NodeInspector', () => {
       />,
     );
 
-    expect(screen.getByLabelText('Input alias 1')).toHaveValue('left');
-    expect(screen.getByLabelText('Input alias 2')).toHaveValue('right');
+    expect(screen.getByLabelText('输入别名 1')).toHaveValue('left');
+    expect(screen.getByLabelText('输入别名 2')).toHaveValue('right');
 
     if (kind === 'sql') {
-      const output = screen.getByLabelText('Aggregate output');
+      const output = screen.getByLabelText('聚合输出');
       expect(output).toHaveValue('snapshot');
       fireEvent.change(output, { target: { value: 'changelog' } });
       expect(onChange).toHaveBeenLastCalledWith({
@@ -171,7 +171,7 @@ describe('NodeInspector', () => {
         operator: { ...node.operator, aggregate_output: 'changelog' },
       });
     } else {
-      expect(screen.queryByLabelText('Aggregate output')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('聚合输出')).not.toBeInTheDocument();
     }
 
     const wrapper = screen.getByLabelText('DataFusion SQL').closest<HTMLElement>('.cm-editor');
@@ -185,20 +185,20 @@ describe('NodeInspector', () => {
       operator: { ...node.operator, query: 'SELECT id FROM left' },
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Add input alias' }));
+    fireEvent.click(screen.getByRole('button', { name: '添加输入别名' }));
     expect(onSqlAliasEdit).toHaveBeenLastCalledWith({ type: 'add' });
 
-    fireEvent.change(screen.getByLabelText('Input alias 2'), {
+    fireEvent.change(screen.getByLabelText('输入别名 2'), {
       target: { value: 'rhs' },
     });
-    fireEvent.keyDown(screen.getByLabelText('Input alias 2'), { key: 'Enter' });
+    fireEvent.keyDown(screen.getByLabelText('输入别名 2'), { key: 'Enter' });
     expect(onSqlAliasEdit).toHaveBeenLastCalledWith({
       type: 'rename',
       alias: 'right',
       nextAlias: 'rhs',
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Remove input alias 1' }));
+    fireEvent.click(screen.getByRole('button', { name: '移除输入别名 1' }));
     expect(onSqlAliasEdit).toHaveBeenLastCalledWith({
       type: 'remove',
       alias: 'left',
@@ -241,7 +241,7 @@ describe('NodeInspector', () => {
       />,
     );
 
-    const joinType = screen.getByLabelText('Join type');
+    const joinType = screen.getByLabelText('关联类型');
     expect(joinType).toHaveValue('inner');
     fireEvent.change(joinType, { target: { value: 'left_anti' } });
     expect(onChange).toHaveBeenLastCalledWith({
@@ -249,7 +249,7 @@ describe('NodeInspector', () => {
       operator: { ...node.operator, spec: { ...node.operator.spec, join_type: 'left_anti' } },
     });
 
-    fireEvent.change(screen.getByLabelText('before micros'), {
+    fireEvent.change(screen.getByLabelText('向前范围（微秒）'), {
       target: { value: '150.75' },
     });
     expect(onChange).toHaveBeenLastCalledWith({
@@ -263,7 +263,7 @@ describe('NodeInspector', () => {
       },
     });
 
-    fireEvent.change(screen.getByLabelText('max state rows per side'), {
+    fireEvent.change(screen.getByLabelText('每侧状态行数上限'), {
       target: { value: '' },
     });
     expect(onChange).toHaveBeenLastCalledWith({
@@ -323,9 +323,9 @@ describe('NodeInspector', () => {
       />,
     );
 
-    expect(screen.getByText('out · output')).toBeDefined();
-    expect(screen.getByText('in · left')).toBeDefined();
-    expect(screen.getByText('in · right')).toBeDefined();
+    expect(screen.getByText('输出 · output')).toBeDefined();
+    expect(screen.getByText('输入 · left')).toBeDefined();
+    expect(screen.getByText('输入 · right')).toBeDefined();
   });
 
   it('shows read-only facts from the strict lowered project', () => {
@@ -345,12 +345,12 @@ describe('NodeInspector', () => {
     );
 
     expect(
-      screen.getByRole('region', { name: 'Lowered project inspection' }),
-    ).toHaveTextContent('strict ProjectDocument v3');
+      screen.getByRole('region', { name: '编译后的计算图' }),
+    ).toHaveTextContent('项目格式 v3（严格模式）');
     expect(screen.getByText('total = a + b', { selector: 'code' })).toBeInTheDocument();
-    expect(screen.getByText('stateless')).toBeInTheDocument();
-    expect(screen.getByText('not required')).toBeInTheDocument();
-    expect(screen.getByText('native calc-flow operator')).toBeInTheDocument();
-    expect(screen.getByText('none', { selector: '.inspection-empty' })).toBeInTheDocument();
+    expect(screen.getByText('无状态')).toBeInTheDocument();
+    expect(screen.getByText('不需要')).toBeInTheDocument();
+    expect(screen.getByText('Calc Flow 内置算子')).toBeInTheDocument();
+    expect(screen.getByText('无', { selector: '.inspection-empty' })).toBeInTheDocument();
   });
 });

@@ -20,7 +20,7 @@ describe('InputAliasEditor', () => {
     try {
       const edited = new Promise<void>((resolve) => {
         observer = new MutationObserver(() => {
-          const input = queryByLabelText<HTMLInputElement>(container, 'Input alias 2');
+          const input = queryByLabelText<HTMLInputElement>(container, '输入别名 2');
           if (input === null) return;
           observer?.disconnect();
           fireDOMEvent.change(input, { target: { value: 'rhs' } });
@@ -37,7 +37,7 @@ describe('InputAliasEditor', () => {
         />,
       );
       await edited;
-      await waitFor(() => expect(screen.getByLabelText('Input alias 2')).toHaveValue('rhs'));
+      await waitFor(() => expect(screen.getByLabelText('输入别名 2')).toHaveValue('rhs'));
     } finally {
       observer?.disconnect();
       root.unmount();
@@ -59,7 +59,7 @@ describe('InputAliasEditor', () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Add input alias' }));
+    fireEvent.click(screen.getByRole('button', { name: '添加输入别名' }));
     expect(onAdd).toHaveBeenCalledOnce();
 
     rerender(
@@ -70,7 +70,7 @@ describe('InputAliasEditor', () => {
         onRemove={onRemove}
       />,
     );
-    const second = screen.getByLabelText('Input alias 2');
+    const second = screen.getByLabelText('输入别名 2');
     fireEvent.change(second, { target: { value: 'right' } });
     fireEvent.keyDown(second, { key: 'Enter' });
 
@@ -88,17 +88,17 @@ describe('InputAliasEditor', () => {
       />,
     );
 
-    const second = screen.getByLabelText('Input alias 2');
+    const second = screen.getByLabelText('输入别名 2');
     fireEvent.change(second, { target: { value: 'left' } });
     fireEvent.blur(second);
 
-    expect(screen.getByText('Input aliases must be unique')).toBeInTheDocument();
+    expect(screen.getByText('输入别名不能重复')).toBeInTheDocument();
     expect(second).toHaveAttribute('aria-invalid', 'true');
     expect(onRename).not.toHaveBeenCalled();
 
     fireEvent.keyDown(second, { key: 'Escape' });
     expect(second).toHaveValue('right');
-    expect(screen.queryByText('Input aliases must be unique')).not.toBeInTheDocument();
+    expect(screen.queryByText('输入别名不能重复')).not.toBeInTheDocument();
   });
 
   it('rejects an empty alias without replacing the saved value', () => {
@@ -112,11 +112,11 @@ describe('InputAliasEditor', () => {
       />,
     );
 
-    const alias = screen.getByLabelText('Input alias 1');
+    const alias = screen.getByLabelText('输入别名 1');
     fireEvent.change(alias, { target: { value: '   ' } });
     fireEvent.blur(alias);
 
-    expect(screen.getByText('Input alias is required')).toBeInTheDocument();
+    expect(screen.getByText('输入别名不能为空')).toBeInTheDocument();
     expect(onRename).not.toHaveBeenCalled();
   });
 
@@ -132,10 +132,10 @@ describe('InputAliasEditor', () => {
       />,
     );
 
-    fireEvent.change(screen.getByLabelText('Input alias 2'), {
+    fireEvent.change(screen.getByLabelText('输入别名 2'), {
       target: { value: 'temporary' },
     });
-    const remove = screen.getByRole('button', { name: 'Remove input alias 2' });
+    const remove = screen.getByRole('button', { name: '移除输入别名 2' });
     fireEvent.pointerDown(remove);
     fireEvent.click(remove);
 

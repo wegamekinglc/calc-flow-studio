@@ -38,6 +38,7 @@ from calc_flow import (
 from pydantic import ValidationError
 
 from calc_flow_studio.asof_metrics import stream_asof_progress
+from calc_flow_studio.lab_models import InputReading, ResultRun, RunPlan, capture_plan
 from calc_flow_studio.late_output import supported_late_operators
 from calc_flow_studio.market_value_comparison import (
     MarketValueComparison,
@@ -496,6 +497,7 @@ def _decode_source(
     data: object,
     *,
     max_bytes: int,
+    use_threads: bool = True,
 ) -> tuple[pa.Table, int, int]:
     """Decode one saved/request source and return table and both size domains."""
     if format in ("records", "columns", "inline_json") or (
@@ -511,7 +513,10 @@ def _decode_source(
         encoded_size = len(raw)
         _check_encoded_size(encoded_size, max_bytes)
         try:
-            table = pa_csv.read_csv(pa.BufferReader(raw))
+            table = pa_csv.read_csv(
+                pa.BufferReader(raw),
+                read_options=pa_csv.ReadOptions(use_threads=use_threads),
+            )
         except pa.ArrowException as error:
             raise RunManagerError(f"CSV input is invalid: {error}") from error
     elif format == "json":
@@ -522,7 +527,10 @@ def _decode_source(
             decoded = json.loads(data)
         except json.JSONDecodeError:
             try:
-                table = pa_json.read_json(pa.BufferReader(raw))
+                table = pa_json.read_json(
+                    pa.BufferReader(raw),
+                    read_options=pa_json.ReadOptions(use_threads=use_threads),
+                )
             except pa.ArrowException as error:
                 raise RunManagerError(
                     "JSON input must be an array, object, or newline-delimited records"
@@ -1140,6 +1148,7 @@ def _execute_worker(
 
 @dataclass(slots=True)
 class _RunHandle:
+    plan: RunPlan
     id: str
     project_id: str
     status: RunStatus
@@ -1157,6 +1166,7 @@ class _RunHandle:
 
 @dataclass(slots=True)
 class _JobHandle:
+    plan: RunPlan
     id: str
     project_id: str
     status: RunStatus
@@ -1504,6 +1514,8 @@ class RunManager:
                 return response
 
     def submit(self, project: ProjectDocument, request: RunRequest) -> RunResponse:
+        root = project.root
+        plan = capture_plan(root, overrides=request.inputs)
         with self._lock:
             if self._shutdown:
                 raise RunManagerError("run manager is shut down")
@@ -1514,8 +1526,9 @@ class RunManager:
                 raise RunManagerError("all local preview workers are busy")
             run_id = uuid4().hex
             handle = _RunHandle(
+                plan=plan,
                 id=run_id,
-                project_id=str(project.root["id"]),
+                project_id=str(root["id"]),
                 status=RunStatus.PENDING,
                 created_at=datetime.now(UTC),
             )
@@ -1656,6 +1669,7 @@ class RunManager:
             work_directory = work_directory / "runs" / job_id
             isolate_market_value_outputs(document, job_id)
         preview_sinks = parquet_sinks(document)
+        plan = capture_plan(root)
         with self._lock:
             if self._shutdown:
                 raise RunManagerError("run manager is shut down")
@@ -1665,6 +1679,7 @@ class RunManager:
             if active >= self._resource_limits.max_concurrent_jobs:
                 raise RunManagerError("job_limit_exceeded: max_concurrent_jobs")
             handle = _JobHandle(
+                plan=plan,
                 id=job_id,
                 project_id=project_id,
                 status=RunStatus.PENDING,
@@ -1745,6 +1760,47 @@ class RunManager:
             handle.monitor = monitor
             monitor.start()
             return self._job_response(handle)
+
+    def list_results(self) -> list[ResultRun]:
+        with self._lock:
+            results = [
+                ResultRun(
+                    # Progress counts sum all inputs. Only attribute them to a
+                    # source when there is exactly one input in the snapshot.
+                    input_signature=(
+                        handle.plan.inputs[0].signature
+                        if isinstance(handle, _JobHandle)
+                        and len(handle.plan.inputs) == 1
+                        else None
+                    ),
+                    readings=[
+                        InputReading(at=event.timestamp, rows=event.throughput_rows)
+                        for event in handle.events[-60:]
+                        if event.throughput_rows is not None
+                    ]
+                    if isinstance(handle, _JobHandle) and len(handle.plan.inputs) == 1
+                    else [],
+                    outputs=(
+                        [sink.binding for sink in handle.parquet_sinks]
+                        if isinstance(handle, _JobHandle)
+                        else list(handle.result.outputs)
+                        if handle.result
+                        else []
+                    ),
+                    id=handle.id,
+                    project_id=handle.project_id,
+                    name=handle.plan.name,
+                    mode="stream" if isinstance(handle, _JobHandle) else "batch",
+                    created_at=handle.created_at,
+                    status=handle.status.value,
+                )
+                for handle in (*self._runs.values(), *self._jobs.values())
+            ]
+        return sorted(results, key=lambda item: item.created_at, reverse=True)
+
+    def result_plan(self, run_id: str) -> RunPlan:
+        with self._lock:
+            return (self._jobs.get(run_id) or self._require(run_id)).plan
 
     def get(self, run_id: str) -> RunResponse:
         with self._lock:

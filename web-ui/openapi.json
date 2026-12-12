@@ -1056,6 +1056,58 @@
         "title": "HttpErrorResponse",
         "type": "object"
       },
+      "InputReading": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "at",
+          "rows"
+        ],
+        "title": "InputReading",
+        "type": "object"
+      },
+      "InputRef": {
+        "additionalProperties": false,
+        "properties": {
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "port": {
+            "title": "Port",
+            "type": "string"
+          },
+          "signature": {
+            "title": "Signature",
+            "type": "string"
+          }
+        },
+        "required": [
+          "port",
+          "label",
+          "signature",
+          "fields"
+        ],
+        "title": "InputRef",
+        "type": "object"
+      },
       "InvalidValidationReport": {
         "additionalProperties": false,
         "properties": {
@@ -1198,6 +1250,49 @@
             "$ref": "#/components/schemas/CancelledJobResponse"
           }
         ]
+      },
+      "LabField": {
+        "additionalProperties": false,
+        "properties": {
+          "data_type": {
+            "title": "Data Type",
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 512,
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "nullable": {
+            "title": "Nullable",
+            "type": "boolean"
+          },
+          "role": {
+            "enum": [
+              "value",
+              "dimension",
+              "event_time",
+              "sequence"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data_type",
+          "nullable",
+          "role",
+          "description"
+        ],
+        "title": "LabField",
+        "type": "object"
       },
       "LateOutputCapabilityResponse": {
         "additionalProperties": false,
@@ -11299,6 +11394,33 @@
         "title": "ProjectDraftRequest",
         "type": "object"
       },
+      "ProjectInputs": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/InputRef"
+            },
+            "title": "Inputs",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "inputs",
+          "name",
+          "id"
+        ],
+        "title": "ProjectInputs",
+        "type": "object"
+      },
       "ProjectInvalidResponse": {
         "additionalProperties": false,
         "description": "The 422 body for join validation routes.\n\nThe detail is either the structured invalid `ValidationReport` envelope\n(malformed stream Join input and semantic project issues) or the standard\nrequest-validation error list.",
@@ -11744,6 +11866,78 @@
         "title": "ResourceLimits",
         "type": "object"
       },
+      "ResultRun": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "input_signature": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Signature"
+          },
+          "mode": {
+            "enum": [
+              "stream",
+              "batch"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "outputs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Outputs",
+            "type": "array"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "readings": {
+            "items": {
+              "$ref": "#/components/schemas/InputReading"
+            },
+            "title": "Readings",
+            "type": "array"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "input_signature",
+          "readings",
+          "outputs",
+          "id",
+          "project_id",
+          "name",
+          "mode",
+          "created_at",
+          "status"
+        ],
+        "title": "ResultRun",
+        "type": "object"
+      },
       "RunEvent": {
         "additionalProperties": false,
         "properties": {
@@ -11907,6 +12101,32 @@
           "message"
         ],
         "title": "RunEvent",
+        "type": "object"
+      },
+      "RunPlan": {
+        "additionalProperties": false,
+        "properties": {
+          "graph": {
+            "$ref": "#/components/schemas/ProjectDocument/$defs/PipelineSpec"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/InputRef"
+            },
+            "title": "Inputs",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "graph",
+          "inputs"
+        ],
+        "title": "RunPlan",
         "type": "object"
       },
       "RunResponse": {
@@ -12239,6 +12459,216 @@
         "maxLength": 20,
         "pattern": "^(0|-?[1-9][0-9]*)$",
         "type": "string"
+      },
+      "SourceDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "maxLength": 8388608,
+            "title": "Content",
+            "type": "string"
+          },
+          "delay_ms": {
+            "maximum": 86400000.0,
+            "minimum": 0.0,
+            "title": "Delay Ms",
+            "type": "integer"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/LabField"
+            },
+            "maxItems": 128,
+            "title": "Fields",
+            "type": "array"
+          },
+          "format": {
+            "enum": [
+              "csv",
+              "json",
+              "arrow_ipc",
+              "parquet"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "key": {
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,39}$",
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "table",
+              "file",
+              "stream"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "origin": {
+            "maxLength": 2048,
+            "title": "Origin",
+            "type": "string"
+          },
+          "parent": {
+            "maximum": 999999.0,
+            "minimum": 0.0,
+            "title": "Parent",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "kind",
+          "format",
+          "content",
+          "origin",
+          "fields",
+          "parent",
+          "delay_ms"
+        ],
+        "title": "SourceDraft",
+        "type": "object"
+      },
+      "SourceHeader": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "table",
+              "file",
+              "stream"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "published": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published"
+          },
+          "signature": {
+            "title": "Signature",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "kind",
+          "version",
+          "published",
+          "signature"
+        ],
+        "title": "SourceHeader",
+        "type": "object"
+      },
+      "SourceSample": {
+        "additionalProperties": false,
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/LabField"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "ipc": {
+            "title": "Ipc",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/JSONValue"
+              },
+              "type": "object"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "fields",
+          "rows",
+          "total",
+          "ipc"
+        ],
+        "title": "SourceSample",
+        "type": "object"
+      },
+      "SourceVersion": {
+        "additionalProperties": false,
+        "properties": {
+          "definition": {
+            "$ref": "#/components/schemas/SourceDraft"
+          },
+          "published": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published"
+          },
+          "sample": {
+            "$ref": "#/components/schemas/SourceSample"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "definition",
+          "sample",
+          "version",
+          "published"
+        ],
+        "title": "SourceVersion",
+        "type": "object"
       },
       "StreamAsofJoinMetrics": {
         "additionalProperties": false,
@@ -13411,6 +13841,255 @@
           }
         },
         "summary": "Shutdown Job"
+      }
+    },
+    "/api/v3/labs/executions": {
+      "get": {
+        "operationId": "list_results_api_v3_labs_executions_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ResultRun"
+                  },
+                  "title": "Response List Results Api V3 Labs Executions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Results"
+      }
+    },
+    "/api/v3/labs/executions/{run_id}": {
+      "get": {
+        "operationId": "result_plan_api_v3_labs_executions__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunPlan"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Result Plan"
+      }
+    },
+    "/api/v3/labs/inspect": {
+      "post": {
+        "operationId": "inspect_source_api_v3_labs_inspect_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceSample"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Inspect Source"
+      }
+    },
+    "/api/v3/labs/references": {
+      "get": {
+        "operationId": "references_api_v3_labs_references_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProjectInputs"
+                  },
+                  "title": "Response References Api V3 Labs References Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "References"
+      }
+    },
+    "/api/v3/labs/sources": {
+      "get": {
+        "operationId": "list_sources_api_v3_labs_sources_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "include_samples",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Samples",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SourceHeader"
+                  },
+                  "title": "Response List Sources Api V3 Labs Sources Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Sources"
+      },
+      "post": {
+        "operationId": "publish_source_api_v3_labs_sources_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceVersion"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Publish Source"
+      }
+    },
+    "/api/v3/labs/sources/{key}/{version}": {
+      "get": {
+        "operationId": "get_version_api_v3_labs_sources__key___version__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceVersion"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Version"
       }
     },
     "/api/v3/previews": {

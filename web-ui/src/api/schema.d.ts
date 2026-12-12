@@ -243,6 +243,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v3/labs/executions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Results */
+        get: operations["list_results_api_v3_labs_executions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v3/labs/executions/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Result Plan */
+        get: operations["result_plan_api_v3_labs_executions__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v3/labs/inspect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Inspect Source */
+        post: operations["inspect_source_api_v3_labs_inspect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v3/labs/references": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** References */
+        get: operations["references_api_v3_labs_references_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v3/labs/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Sources */
+        get: operations["list_sources_api_v3_labs_sources_get"];
+        put?: never;
+        /** Publish Source */
+        post: operations["publish_source_api_v3_labs_sources_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v3/labs/sources/{key}/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Version */
+        get: operations["get_version_api_v3_labs_sources__key___version__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v3/previews": {
         parameters: {
             query?: never;
@@ -914,6 +1017,27 @@ export interface components {
             /** Detail */
             detail: string;
         };
+        /** InputReading */
+        InputReading: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Rows */
+            rows: number;
+        };
+        /** InputRef */
+        InputRef: {
+            /** Fields */
+            fields: string[];
+            /** Label */
+            label: string;
+            /** Port */
+            port: string;
+            /** Signature */
+            signature: string;
+        };
         /** InvalidValidationReport */
         InvalidValidationReport: {
             /** Fingerprint */
@@ -957,6 +1081,22 @@ export interface components {
          */
         JobResponse: components["schemas"]["JobResponseVariant"];
         JobResponseVariant: components["schemas"]["PendingJobResponse"] | components["schemas"]["RunningJobResponse"] | components["schemas"]["CompletedJobResponse"] | components["schemas"]["FailedJobResponse"] | components["schemas"]["CancelledJobResponse"];
+        /** LabField */
+        LabField: {
+            /** Data Type */
+            data_type: string;
+            /** Description */
+            description: string;
+            /** Name */
+            name: string;
+            /** Nullable */
+            nullable: boolean;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "value" | "dimension" | "event_time" | "sequence";
+        };
         /** LateOutputCapabilityResponse */
         LateOutputCapabilityResponse: {
             /**
@@ -4912,6 +5052,15 @@ export interface components {
         ProjectDraftRequest: {
             project?: components["schemas"]["ProjectCreateRequest"] | null;
         };
+        /** ProjectInputs */
+        ProjectInputs: {
+            /** Id */
+            id: string;
+            /** Inputs */
+            inputs: components["schemas"]["InputRef"][];
+            /** Name */
+            name: string;
+        };
         /**
          * ProjectInvalidResponse
          * @description The 422 body for join validation routes.
@@ -5091,6 +5240,33 @@ export interface components {
              */
             max_job_resident_memory_bytes: number;
         };
+        /** ResultRun */
+        ResultRun: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: string;
+            /** Input Signature */
+            input_signature: string | null;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "stream" | "batch";
+            /** Name */
+            name: string;
+            /** Outputs */
+            outputs: string[];
+            /** Project Id */
+            project_id: string;
+            /** Readings */
+            readings: components["schemas"]["InputReading"][];
+            /** Status */
+            status: string;
+        };
         /** RunEvent */
         RunEvent: {
             /** Backpressure Events */
@@ -5126,6 +5302,14 @@ export interface components {
             type: string;
             /** Watermark */
             watermark?: string | null;
+        };
+        /** RunPlan */
+        RunPlan: {
+            graph: components["schemas"]["ProjectDocument"]["$defs"]["PipelineSpec"];
+            /** Inputs */
+            inputs: components["schemas"]["InputRef"][];
+            /** Name */
+            name: string;
         };
         /** RunResponse */
         RunResponse: components["schemas"]["RunResponseVariant"];
@@ -5258,6 +5442,73 @@ export interface components {
             version: string;
         };
         SignedDecimal: string;
+        /** SourceDraft */
+        SourceDraft: {
+            /** Content */
+            content: string;
+            /** Delay Ms */
+            delay_ms: number;
+            /** Fields */
+            fields: components["schemas"]["LabField"][];
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "csv" | "json" | "arrow_ipc" | "parquet";
+            /** Key */
+            key: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "table" | "file" | "stream";
+            /** Name */
+            name: string;
+            /** Origin */
+            origin: string;
+            /** Parent */
+            parent: number;
+        };
+        /** SourceHeader */
+        SourceHeader: {
+            /** Key */
+            key: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "table" | "file" | "stream";
+            /** Name */
+            name: string;
+            /** Published */
+            published: string | null;
+            /** Signature */
+            signature: string;
+            /** Version */
+            version: number;
+        };
+        /** SourceSample */
+        SourceSample: {
+            /** Fields */
+            fields: components["schemas"]["LabField"][];
+            /** Ipc */
+            ipc: string;
+            /** Rows */
+            rows: {
+                [key: string]: components["schemas"]["JSONValue"];
+            }[];
+            /** Total */
+            total: number | null;
+        };
+        /** SourceVersion */
+        SourceVersion: {
+            definition: components["schemas"]["SourceDraft"];
+            /** Published */
+            published: string | null;
+            sample: components["schemas"]["SourceSample"];
+            /** Version */
+            version: number;
+        };
         /** StreamAsofJoinMetrics */
         StreamAsofJoinMetrics: {
             emitted_left_rows: components["schemas"]["UnsignedDecimal"];
@@ -5930,6 +6181,206 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_results_api_v3_labs_executions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultRun"][];
+                };
+            };
+        };
+    };
+    result_plan_api_v3_labs_executions__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunPlan"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    inspect_source_api_v3_labs_inspect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SourceDraft"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceSample"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    references_api_v3_labs_references_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectInputs"][];
+                };
+            };
+        };
+    };
+    list_sources_api_v3_labs_sources_get: {
+        parameters: {
+            query?: {
+                include_samples?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceHeader"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    publish_source_api_v3_labs_sources_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SourceDraft"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceVersion"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_version_api_v3_labs_sources__key___version__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceVersion"];
                 };
             };
             /** @description Validation Error */

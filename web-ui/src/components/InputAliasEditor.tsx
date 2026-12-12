@@ -39,7 +39,7 @@ function InputAliasRow({
   return (
     <div className="input-alias-row">
       <label>
-        Input alias {index + 1}
+        输入别名 {index + 1}
         <input
           value={draft}
           aria-invalid={error !== null}
@@ -64,7 +64,7 @@ function InputAliasRow({
       <button
         className="icon-button"
         type="button"
-        aria-label={`Remove input alias ${index + 1}`}
+        aria-label={`移除输入别名 ${index + 1}`}
         onPointerDown={(event) => event.preventDefault()}
         onClick={() => onRemove(alias)}
       >
@@ -82,7 +82,7 @@ export function InputAliasEditor({
   onRemove,
 }: InputAliasEditorProps) {
   return (
-    <section className="input-alias-editor" aria-label="Input aliases">
+    <section className="input-alias-editor" aria-label="输入别名">
       {aliases.map((alias, index) => (
         <InputAliasRow
           alias={alias}
@@ -94,7 +94,7 @@ export function InputAliasEditor({
         />
       ))}
       <button className="text-button" type="button" onClick={onAdd}>
-        Add input alias
+        添加输入别名
       </button>
     </section>
   );

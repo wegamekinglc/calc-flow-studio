@@ -29,7 +29,7 @@ export function usePythonDraft(projectId: string, marketValueExample: boolean, e
     if (!needsExample) return;
     const controller = new AbortController();
     void api.marketValuePython(controller.signal).then(({ source }) => {
-      if (typeof source !== 'string') throw new ApiContractError('Python example source is invalid');
+      if (typeof source !== 'string') throw new ApiContractError('Python 示例源码无效');
       if (!controller.signal.aborted) {
         setExampleSource(source);
         setLoadError(null);

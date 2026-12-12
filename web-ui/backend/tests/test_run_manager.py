@@ -21,6 +21,7 @@ from calc_flow import (
 )
 
 import calc_flow_studio.run_manager as run_manager_module
+from calc_flow_studio.lab_models import capture_plan, signature
 from calc_flow_studio.models import (
     InputPayload,
     RunOptions,
@@ -283,6 +284,23 @@ def test_prepare_run_decodes_all_saved_source_formats(
     table, metadata = prepared["input"]
     assert table.to_pylist() == [{"value": 1}, {"value": 2}]
     assert metadata == {"source_id": "sample"}
+
+
+@pytest.mark.parametrize("source_id", [None, "temporary"])
+def test_lineage_records_the_actual_preview_input(source_id: str | None) -> None:
+    manager = RunManager(use_processes=False)
+    project = _project()
+    payload = InputPayload(format="records", data=[{"value": 73}], source_id=source_id)
+    try:
+        run = manager.submit(project, RunRequest(inputs={"input": payload}))
+        assert _wait(manager, run.id) == RunStatus.COMPLETED
+        (ref,) = manager.result_plan(run.id).inputs
+        assert ref.port == "input"
+        assert ref.label == (source_id or "sample")
+        assert ref.signature == signature({"format": "records", "data": payload.data})
+        assert ref.signature != capture_plan(project.root).inputs[0].signature
+    finally:
+        manager.shutdown()
 
 
 def test_request_inputs_override_saved_sources_as_a_complete_set() -> None:
@@ -747,6 +765,7 @@ def test_capability_probe_does_not_block_runs_and_revalidates_revision(
     manager = RunManager(runtime=runtime, use_processes=False)
     run_id = "pending-during-capability-probe"
     manager._runs[run_id] = _RunHandle(
+        plan=capture_plan(_project().root),
         id=run_id,
         project_id="demo",
         status=RunStatus.PENDING,
@@ -2029,6 +2048,7 @@ def test_direct_worker_message_rejects_coercible_result_scalars(
     run_id = f"malformed-{field}"
     now = datetime.now(UTC)
     manager._runs[run_id] = _RunHandle(
+        plan=capture_plan(_project().root),
         id=run_id,
         project_id="demo",
         status=RunStatus.RUNNING,

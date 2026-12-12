@@ -4,6 +4,7 @@ import '@xyflow/react/dist/style.css';
 
 import App from './App';
 import './styles.css';
+import './labs/labs.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -1,3 +1,4 @@
+import { manage } from './workspace';
 import { expect, test, type Response } from '@playwright/test';
 
 import { deleteWithLaunchToken, postWithLaunchToken } from './session';
@@ -13,17 +14,21 @@ test('loads a saved project on Studio startup', async ({ page, request }) => {
     runtime: { mode: 'batch', options: {} },
     graph: {
       name: 'startup-e2e',
-      nodes: [{
-        id: 'calculate',
-        operator: { kind: 'expression', expression: 'result = value + 1' },
-      }],
+      nodes: [
+        {
+          id: 'calculate',
+          operator: { kind: 'expression', expression: 'result = value + 1' },
+        },
+      ],
     },
-    data_sources: [{
-      id: 'sample',
-      input: 'input',
-      format: 'inline_json',
-      data: [{ value: 1 }],
-    }],
+    data_sources: [
+      {
+        id: 'sample',
+        input: 'input',
+        format: 'inline_json',
+        data: [{ value: 1 }],
+      },
+    ],
   };
   const created = await postWithLaunchToken(request, projectsUrl, { data: project });
   expect(created.status(), await created.text()).toBe(201);
@@ -46,9 +51,10 @@ test('loads a saved project on Studio startup', async ({ page, request }) => {
     expect(capabilities.runtime.packageVersion).toEqual(
       process.env.CALC_FLOW_TEST_VERSION ?? expect.any(String),
     );
-    await expect(page.getByLabel('Project', { exact: true })).toHaveValue(project.id);
-    await expect(page.getByLabel('Project name')).toHaveValue(project.name);
-    await expect(page.locator('.toast')).toHaveCount(0);
+    await manage(page);
+    await expect(page.getByLabel('选择指标', { exact: true })).toHaveValue(project.id);
+    await expect(page.getByLabel('指标名称')).toHaveValue(project.name);
+    await expect(page.locator('#toast')).toHaveCount(0);
   } finally {
     await deleteWithLaunchToken(request, `${projectsUrl}/${project.id}`);
   }

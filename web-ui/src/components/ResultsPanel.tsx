@@ -1,3 +1,4 @@
+import {statusName} from '../labs/labels';
 import type { JobEvent, JobResponse, ValidationReport } from '../types';
 import { isJobActive } from '../jobStatusModel';
 import type { JoinHistory } from '../hooks/joinProgress';
@@ -36,10 +37,10 @@ export function ResultsPanel({
     <section className="results panel job-observatory">
       <div className="panel-heading results-heading">
         <div>
-          <span className="eyebrow">Continuous runtime</span>
-          <h2>Job observatory</h2>
+          <span className="eyebrow">流处理</span>
+          <h2>任务监控</h2>
         </div>
-        {job && <span className={`status-pill ${job.status}`}>{job.status}</span>}
+        {job && <span className={`status-pill ${job.status}`}>{statusName(job.status)}</span>}
         <div className="job-actions">
           <button
             className="ghost-button"
@@ -47,7 +48,7 @@ export function ResultsPanel({
             disabled={busy || !active || cancelling}
             onClick={onCheckpoint}
           >
-            Checkpoint
+            创建检查点
           </button>
           <button
             className="ghost-button"
@@ -55,7 +56,7 @@ export function ResultsPanel({
             disabled={busy || !active || cancelling}
             onClick={onShutdown}
           >
-            Graceful stop
+            平稳停止
           </button>
           <button
             className="text-button"
@@ -63,19 +64,19 @@ export function ResultsPanel({
             disabled={!active || cancelling}
             onClick={onCancel}
           >
-            {cancelling ? 'Cancelling…' : 'Cancel'}
+            {cancelling ? '取消中…' : '取消'}
           </button>
         </div>
       </div>
 
       {validation && (
         <div className={`validation-banner ${validation.valid ? 'valid' : 'invalid'}`}>
-          <strong>{validation.valid ? 'Graph is valid' : 'Graph needs attention'}</strong>
+          <strong>{validation.valid ? '计算图校验通过' : '计算图存在问题'}</strong>
           <span>
             {validation.valid
               ? validation.fingerprint
-                ? `Fingerprint ${validation.fingerprint}`
-                : 'No validation issues'
+                ? `指纹 ${validation.fingerprint}`
+                : '未发现问题'
               : validation.issues.map((issue) => issue.message).join(' · ')}
           </span>
         </div>
@@ -91,46 +92,46 @@ export function ResultsPanel({
       {!job && (
         <div className="empty-state">
           <div className="empty-orbit" />
-          <p>Save a stream project, then start a persistent job to observe it.</p>
+          <p>启动流处理任务后可在这里查看运行状态。</p>
         </div>
       )}
 
       {job && (
-        <section className="job-metrics" aria-label="Continuous job metrics">
+        <section className="job-metrics" aria-label="流处理任务指标">
           <article className="metric-card">
-            <span className="eyebrow">Job state</span>
-            <strong>{active ? progress?.state ?? job.status : job.status}</strong>
+            <span className="eyebrow">任务状态</span>
+            <strong>{statusName(active ? progress?.state ?? job.status : job.status)}</strong>
             <small>{job.id}</small>
           </article>
           <article className="metric-card">
-            <span className="eyebrow">Epoch</span>
+            <span className="eyebrow">批次</span>
             <strong>{progress?.epoch ?? '—'}</strong>
-            <small>last observed checkpoint</small>
+            <small>最近的检查点</small>
           </article>
           <article className="metric-card">
-            <span className="eyebrow">Watermark</span>
+            <span className="eyebrow">水位线</span>
             <strong>{progress?.watermark ? new Date(progress.watermark).toLocaleString() : '—'}</strong>
-            <small>aggregate event time</small>
+            <small>聚合事件时间</small>
           </article>
           <article className="metric-card">
-            <span className="eyebrow">Throughput</span>
-            <strong>{number(progress?.throughput_rows)} rows</strong>
-            <small>cumulative source rows</small>
+            <span className="eyebrow">吞吐量</span>
+            <strong>{number(progress?.throughput_rows)} 行</strong>
+            <small>累计输入行数</small>
           </article>
           <article className="metric-card">
-            <span className="eyebrow">Queue</span>
-            <strong>{number(progress?.queue_envelopes)} envelopes</strong>
-            <small>{number(progress?.queue_rows)} rows · {number(progress?.queue_bytes)} bytes</small>
+            <span className="eyebrow">队列</span>
+            <strong>{number(progress?.queue_envelopes)} 个消息包</strong>
+            <small>{number(progress?.queue_rows)} 行 · {number(progress?.queue_bytes)} 字节</small>
           </article>
           <article className="metric-card">
-            <span className="eyebrow">Backpressure</span>
+            <span className="eyebrow">背压</span>
             <strong>{number(progress?.backpressure_events)}</strong>
-            <small>blocked sends</small>
+            <small>次发送阻塞</small>
           </article>
           <article className="metric-card">
-            <span className="eyebrow">Late rows</span>
+            <span className="eyebrow">迟到行数</span>
             <strong>{number(progress?.late_rows)}</strong>
-            <small>event-time rejections</small>
+            <small>因事件时间被拒绝</small>
           </article>
         </section>
       )}

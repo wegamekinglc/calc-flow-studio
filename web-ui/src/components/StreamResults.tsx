@@ -40,10 +40,10 @@ export function StreamResults({ jobId, active }: StreamResultsProps) {
   const previews = Object.entries(outputs ?? {});
   return (
     <section id="streaming-results" className="stream-results" aria-labelledby="stream-results-heading" tabIndex={-1}>
-      <h3 id="stream-results-heading">Streaming results</h3>
+      <h3 id="stream-results-heading">流式结果</h3>
       {error && (
         <div className="validation-banner invalid" role="alert">
-          <strong>Could not load streaming results</strong>
+          <strong>无法加载流式结果</strong>
           <span>{error}</span>
         </div>
       )}
@@ -55,9 +55,9 @@ export function StreamResults({ jobId, active }: StreamResultsProps) {
         </div>
       ) : !error && (
         <p className="stream-results-status" role="status">
-          {active ? 'Waiting for committed rows from file sinks…'
-            : outputs === null ? 'Loading committed results…'
-              : 'No committed rows are available to preview from file sinks.'}
+          {active ? '正在等待文件输出提交数据…'
+            : outputs === null ? '正在读取已提交的结果…'
+              : '文件输出暂无可预览的已提交数据。'}
         </p>
       )}
     </section>

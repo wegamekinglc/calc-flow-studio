@@ -87,7 +87,7 @@ const staticWeights = (
 });
 
 describe('lowered ProjectDocument inspection', () => {
-  it('shows the query and replacement state of a snapshot SQL project', () => {
+  it('shows the query and 替换状态 of a snapshot SQL project', () => {
     const node = {
       id: 'snapshot',
       input_ports: [],
@@ -102,7 +102,7 @@ describe('lowered ProjectDocument inspection', () => {
     } satisfies NodeConfig;
     const inspection = inspectLoweredNode(projectWith(node), node);
     expect(inspection.sourceExpressions).toEqual([node.operator.query]);
-    expect(inspection.state).toContain('replacement state');
+    expect(inspection.state).toContain('替换状态');
   });
 
   it('shows ASOF state limits, strict finality and the complete declaration', () => {
@@ -120,8 +120,8 @@ describe('lowered ProjectDocument inspection', () => {
       },
     };
     const inspection = inspectLoweredNode(projectWith(node), node);
-    expect(inspection.state).toBe('bounded · rows≤100000 total · bytes≤67108864 total');
-    expect(inspection.watermark).toBe('required on both inputs · strictly past left time · idle waits');
+    expect(inspection.state).toBe('有界 · 行数≤100000（合计） · 字节数≤67108864（合计）');
+    expect(inspection.watermark).toBe('两个输入都需要 · 严格超过左侧时间 · 空闲时等待');
     expect(inspection.sourceExpressions).toHaveLength(1);
     if (node.operator.kind !== 'stream_asof_join') throw new Error('ASOF fixture required');
     expect(JSON.parse(inspection.sourceExpressions[0] ?? '')).toEqual(node.operator.spec);
@@ -134,21 +134,21 @@ describe('lowered ProjectDocument inspection', () => {
     });
 
     expect(inspectLoweredNode(project, node)).toEqual({
-      contract: 'strict ProjectDocument v3',
+      contract: '项目格式 v3（严格模式）',
       nodeId: 'signals',
       nodeKind: 'external',
       sourceExpressions: [
         '{"left":{"op":"input"},"op":"matmul","right":{"op":"weights"}}',
       ],
-      state: 'unknown · provider lifecycle not encoded',
-      watermark: 'unknown · provider watermark contract not encoded',
-      staticInputs: ['weights · array · jax · float64 · [2, 1]'],
+      state: '未声明提供方的生命周期',
+      watermark: '未声明提供方的水位线约定',
+      staticInputs: ['weights · 数组 · jax · float64 · [2, 1]'],
       providerIdentity: 'jax:symbolic_matrix@1',
       copyBoundaries: [
-        'table → dense array · columns=2 · rows=runtime',
-        'host → device · backend=jax',
-        'static weights → provider · bytes=16',
-        'array → table · rows preserved',
+        '表 → 稠密数组 · 列数=2 · 行数取决于运行情况',
+        '主机 → 设备 · 后端为 JAX',
+        '静态输入 weights → 提供方 · 字节数=16',
+        '数组 → 表 · 保留行数',
       ],
     });
   });
@@ -244,9 +244,9 @@ describe('lowered ProjectDocument inspection', () => {
 
     const inspection = inspectLoweredNode(projectWith(node), node);
 
-    expect(inspection.state).toBe('unknown · provider lifecycle not encoded');
+    expect(inspection.state).toBe('未声明提供方的生命周期');
     expect(inspection.watermark).toBe(
-      'unknown · provider watermark contract not encoded',
+      '未声明提供方的水位线约定',
     );
     expect(inspection.copyBoundaries).toEqual([]);
   });
@@ -327,13 +327,13 @@ describe('lowered ProjectDocument inspection', () => {
       'mean(price, duration=60000000µs, min_periods=2) → mean_1m',
     ]);
     expect(inspection.state).toBe(
-      'bounded · row-frame history≤4 rows · duration-frame history≤60000000µs'
-      + ' · fixed≥16 B/retained row · variable=1',
+      '有界 · 行窗口历史≤4 行 · 时间窗口历史≤60000000µs'
+      + ' · 固定开销≥16 字节/保留行 · 可变长度字段数=1',
     );
     expect(inspection.watermark).toBe(
-      'required · event_time=ts · lateness=5000000µs · policy=drop',
+      '需要 · 事件时间=ts · 允许迟到=5000000µs · 策略=drop',
     );
-    expect(inspection.providerIdentity).toBe('native calc-flow operator');
+    expect(inspection.providerIdentity).toBe('Calc Flow 内置算子');
     expect(inspection.copyBoundaries).toEqual([]);
   });
 });

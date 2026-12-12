@@ -43,13 +43,13 @@ const highlighting = syntaxHighlighting(HighlightStyle.define([
 ]));
 
 const editorTheme = EditorView.theme({
-  '&': { backgroundColor: '#081612', color: '#e7f3ed' },
+  '&': { backgroundColor: '#0f131a', color: '#e7f3ed' },
   '&.cm-focused': { outline: 'none' },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: '#b9f2df' },
-  '.cm-gutters': { color: '#93aca2', backgroundColor: '#0c1c17', borderRight: '1px solid #263e35' },
-  '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: '#18342a' },
+  '.cm-gutters': { color: '#647187', backgroundColor: '#0f131a', borderRight: '1px solid #222b37' },
+  '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: '#151c26' },
   '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': { backgroundColor: '#255244' },
-  '.cm-tooltip': { backgroundColor: '#132923', color: '#e7f3ed', borderColor: '#3e6657' },
+  '.cm-tooltip': { backgroundColor: '#1c222b', color: '#e7f3ed', borderColor: '#3e6657' },
   '.cm-tooltip-autocomplete > ul > li[aria-selected]': { backgroundColor: '#2d6251' },
 }, { dark: true });
 
@@ -158,7 +158,7 @@ export function CodeEditor({
       <div className="code-editor-label">{label}</div>
       <div className="code-editor-frame" ref={container} />
       {diagnostics.length > 0 && (
-        <ul className="code-diagnostics" aria-label={`${label} syntax errors`} aria-live="polite">
+        <ul className="code-diagnostics" aria-label={`${label} 语法错误`} aria-live="polite">
           {diagnostics.map(({ line, column, message }, index) => (
             <li key={`${line}-${column}-${index}`}>
               {line === undefined ? message : `Line ${line}${column === undefined ? '' : `, column ${column}`} · ${message}`}

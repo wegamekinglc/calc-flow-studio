@@ -8,12 +8,12 @@ function exact(value: Reading) {
 
 function display(value: Reading) {
   if (value == null) return '—';
-  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
-  return exact(value) ? value : 'Unsafe integer';
+  if (typeof value === 'boolean') return value ? '是' : '否';
+  return exact(value) ? value : '超出安全整数范围';
 }
 
 function change(before: Reading, after: Reading) {
-  if (before == null || after == null || !exact(before) || !exact(after)) return 'No comparison yet';
+  if (before == null || after == null || !exact(before) || !exact(after)) return '暂无对比';
   const delta = BigInt(after) - BigInt(before);
   return `${delta > 0n ? '+' : ''}${delta}`;
 }
@@ -25,19 +25,19 @@ function Side({ side, before, after }: { side: 'left' | 'right'; before?: JoinSa
     if (sample.kind === 'Join') return sample.metric[side].retained_rows;
     return side === 'left' ? sample.metric.pending_left_rows : sample.metric.retained_right_rows;
   };
-  const rowLabel = side === 'left' && after.kind === 'ASOF' ? 'Pending rows' : 'Retained rows';
+  const rowLabel = side === 'left' && after.kind === 'ASOF' ? '待处理行' : '保留行';
   const readings: [string, Reading, Reading][] = [
-    ['Watermark (µs)', previous?.watermark_micros, current.watermark_micros],
+    ['水位线（微秒）', previous?.watermark_micros, current.watermark_micros],
     [rowLabel, before && rows(before), rows(after)],
-    ['Late rows', previous?.late_rows, current.late_rows],
-    ['Idle', previous?.idle, current.idle],
-    ['Ended', previous?.ended, current.ended],
+    ['迟到行', previous?.late_rows, current.late_rows],
+    ['空闲', previous?.idle, current.idle],
+    ['已结束', previous?.ended, current.ended],
   ];
   return (
     <div className="table-wrap">
       <table>
-        <caption>{side === 'left' ? 'Left' : 'Right'}</caption>
-        <thead><tr><th>Metric</th><th>Previous</th><th>Latest</th><th>Change</th></tr></thead>
+        <caption>{side === 'left' ? '左侧' : '右侧'}</caption>
+        <thead><tr><th>指标</th><th>上次</th><th>最新</th><th>变化</th></tr></thead>
         <tbody>
           {readings.map(([label, from, to]) => (
             <tr key={label}>
@@ -55,18 +55,18 @@ function Side({ side, before, after }: { side: 'left' | 'right'; before?: JoinSa
 
 export function JoinProgress({ history }: { history: JoinHistory }) {
   return (
-    <section className="run-metrics join-progress" aria-label="Join progress">
-      <h3>Join progress</h3>
-      {history.stale && <p className="samples-stale">Samples stale · Status polling cannot refresh Join metrics.</p>}
-      <p>Compare the last two samples per node. Use job status to confirm success or failure.</p>
+    <section className="run-metrics join-progress" aria-label="关联进度">
+      <h3>关联进度</h3>
+      {history.stale && <p className="samples-stale">样本已过期。状态轮询无法更新关联指标。</p>}
+      <p>对比各节点最近两次采样。运行结果请以任务状态为准。</p>
       {[...history.pairs].map(([key, { current, previous }]) => {
         const label = `${current.kind} · ${current.metric.node_id}`;
         return (
           <article className="metric-card" key={key} aria-label={label}>
             <strong>{label}</strong>
             <p>
-              {previous && <>Previous <time dateTime={previous.timestamp}>{previous.timestamp}</time> · </>}
-              Latest <time dateTime={current.timestamp}>{current.timestamp}</time>
+              {previous && <>上次 <time dateTime={previous.timestamp}>{previous.timestamp}</time> · </>}
+              最新 <time dateTime={current.timestamp}>{current.timestamp}</time>
             </p>
             <div className="join-sides">
               <Side side="left" before={previous} after={current} />

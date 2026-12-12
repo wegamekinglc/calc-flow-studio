@@ -57,14 +57,14 @@ export const materializeDataSources = (
   });
   const nextDrafts = drafts.map((draft, index) => ({
     ...draft,
-    error: invalid.has(index) ? 'Invalid inline JSON' : null,
+    error: invalid.has(index) ? '内嵌 JSON 格式无效' : null,
   }));
   const first = invalid.values().next().value as number | undefined;
   if (first !== undefined) {
     const label = sources.at(first)?.id ?? `#${first + 1}`;
     return {
       ok: false,
-      message: `Data source ${label} contains invalid inline JSON`,
+      message: `数据源 ${label} 的内嵌 JSON 格式无效`,
       drafts: nextDrafts,
     };
   }

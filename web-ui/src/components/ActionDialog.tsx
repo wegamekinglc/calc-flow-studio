@@ -33,7 +33,7 @@ export function ActionDialog({ title, onClose, children, actions }: {
       <div className="data-source-dialog-surface">
         <header className="data-source-dialog-header">
           <h2 id={titleId}>{title}</h2>
-          <button className="icon-button" type="button" aria-label="Close dialog" onClick={onClose}>×</button>
+          <button className="icon-button" type="button" aria-label="关闭对话框" onClick={onClose}>×</button>
         </header>
         <div className="data-source-dialog-body">{children}</div>
         {actions && <footer className="data-source-dialog-actions">{actions}</footer>}

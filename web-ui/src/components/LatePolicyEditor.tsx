@@ -40,7 +40,7 @@ export function LatePolicyEditor({ node, operator, streamMode, supported, inUse,
   const bound = policy.kind === 'side_output' && inUse;
   return <section className="inspector-section">
     <label>
-      Late row policy
+      迟到数据策略
       <select value={policy.kind} disabled={bound} onChange={(event) => {
         const kind = event.target.value;
         if (bound || (kind === 'side_output' && (!streamMode || !supported))) return;
@@ -48,19 +48,19 @@ export function LatePolicyEditor({ node, operator, streamMode, supported, inUse,
           operator: withPolicy(operator, policyFor(kind)),
         });
       }}>
-        <option value="error">Error</option>
-        <option value="drop">Drop</option>
-        <option value="side_output" disabled={!streamMode || !supported}>Side output</option>
+        <option value="error">报错</option>
+        <option value="drop">丢弃</option>
+        <option value="side_output" disabled={!streamMode || !supported}>侧输出</option>
       </select>
     </label>
-    {bound && <p>Disconnect late routes and remove its sink binding before changing policy.</p>}
-    {!supported && <p>The runtime has not confirmed late output support; validate before starting a job.</p>}
+    {bound && <p>请先断开迟到数据的连线并移除对应的输出绑定。</p>}
+    {!supported && <p>当前运行时尚未确认支持迟到侧输出，请先校验再启动任务。</p>}
     {policy.kind === 'side_output' && <>
-      <h3>Late side output</h3>
-      <p>late has no event-time ordering and no Watermark/Idle; Barrier/EOF still pass.</p>
-      <p>Local boundary: {operator.kind === 'rolling' ? 't' : 'group closing time'} + {operator.spec.allowed_lateness_micros}µs ≤ W.</p>
-      <p>64-bit diagnostic times and sequence values stay in Arrow; no row JSON preview.</p>
-      <p>late_rows counts excluded normal rows. Delivery counts come from sink/edge metrics.</p>
+      <h3>迟到侧输出</h3>
+      <p>迟到数据不按事件时间排序，不发送水位线或空闲标记，仍传递屏障和结束信号。</p>
+      <p>本地边界 {operator.kind === 'rolling' ? 't' : 'group closing time'} + {operator.spec.allowed_lateness_micros}µs ≤ W.</p>
+      <p>64 位诊断时间和序列号保留在 Arrow 中，不提供 JSON 行预览。</p>
+      <p>late_rows 记录从正常输出排除的行数。交付量以输出端和连线指标为准。</p>
     </>}
   </section>;
 }

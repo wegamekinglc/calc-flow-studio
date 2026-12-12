@@ -67,24 +67,24 @@ function StreamHarness({ initialProject = streamProject() }: { initialProject?: 
 }
 
 const sourceOptions = () => {
-  const card = screen.getByLabelText('Graph input').closest<HTMLElement>('article');
+  const card = screen.getByLabelText('输入端口').closest<HTMLElement>('article');
   if (!card) throw new Error('Expected a source binding card');
-  return within(card).getByLabelText(/^Options/);
+  return within(card).getByLabelText(/^配置参数/);
 };
 
 describe('editable row identity', () => {
   it('keeps focus after editing the schema field name', () => {
     render(<SchemaHarness />);
-    const input = screen.getByLabelText('Field name');
+    const input = screen.getByLabelText('字段名');
     input.focus();
     for (const value of ['price_x', 'price_xy', 'price_xyz']) {
       fireEvent.change(input, { target: { value } });
-      expect(screen.getByLabelText('Field name')).toHaveValue(value);
-      expect(screen.getByLabelText('Field name')).toHaveFocus();
+      expect(screen.getByLabelText('字段名')).toHaveValue(value);
+      expect(screen.getByLabelText('字段名')).toHaveFocus();
     }
   });
 
-  it.each(['Graph input', 'Graph output'])('keeps focus after editing %s', (label) => {
+  it.each(['输入端口', '输出端口'])('keeps focus after editing %s', (label) => {
     render(<StreamHarness />);
     const input = screen.getByLabelText(label);
     input.focus();
@@ -95,8 +95,8 @@ describe('editable row identity', () => {
     }
     const project = JSON.parse(screen.getByTestId('project').textContent) as EditableProject;
     const original = streamProject();
-    expect(label === 'Graph input' ? project.sources : project.sinks).toEqual(
-      label === 'Graph input'
+    expect(label === '输入端口' ? project.sources : project.sinks).toEqual(
+      label === '输入端口'
         ? [{ ...at(original.sources), binding: 'renamed_xy' }]
         : [{ ...at(original.sinks), binding: 'renamed_xy' }],
     );
@@ -107,7 +107,7 @@ describe('editable row identity', () => {
     const options = sourceOptions();
     fireEvent.change(options, { target: { value: '{unfinished' } });
     expect(options).toHaveValue('{unfinished');
-    fireEvent.change(screen.getByLabelText('Graph input'), {
+    fireEvent.change(screen.getByLabelText('输入端口'), {
       target: { value: 'renamed' },
     });
 
@@ -116,12 +116,12 @@ describe('editable row identity', () => {
 
   it('control: keeps focus when editing a stream numeric setting', () => {
     render(<StreamHarness />);
-    const input = screen.getByLabelText('Checkpoint interval (ms)');
+    const input = screen.getByLabelText('检查点间隔（毫秒）');
     input.focus();
     fireEvent.change(input, { target: { value: '5000' } });
 
-    expect(screen.getByLabelText('Checkpoint interval (ms)')).toHaveValue(5000);
-    expect(screen.getByLabelText('Checkpoint interval (ms)')).toHaveFocus();
+    expect(screen.getByLabelText('检查点间隔（毫秒）')).toHaveValue(5000);
+    expect(screen.getByLabelText('检查点间隔（毫秒）')).toHaveFocus();
   });
 
   it('keeps a schema row mounted after adding and removing an adjacent field', () => {
@@ -129,11 +129,11 @@ describe('editable row identity', () => {
       { name: 'first', data_type: 'float64', nullable: true },
       { name: 'second', data_type: 'float64', nullable: true },
     ]} />);
-    const input = at(screen.getAllByLabelText('Field name'), 1);
+    const input = at(screen.getAllByLabelText('字段名'), 1);
     input.focus();
-    fireEvent.click(screen.getByRole('button', { name: '+ field' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Remove first' }));
-    expect(at(screen.getAllByLabelText('Field name'))).toBe(input);
+    fireEvent.click(screen.getByRole('button', { name: '添加字段' }));
+    fireEvent.click(screen.getByRole('button', { name: '移除 first' }));
+    expect(at(screen.getAllByLabelText('字段名'))).toBe(input);
     fireEvent.change(input, { target: { value: 'second_renamed' } });
     expect(input).toHaveFocus();
     expect(input).toHaveValue('second_renamed');
@@ -141,7 +141,7 @@ describe('editable row identity', () => {
 
   it.each([
     {
-      kind: 'source', label: 'Graph input', addIndex: 0,
+      kind: 'source', label: '输入端口', addIndex: 0,
       getBinding: (project: EditableProject) => at(project.sources),
       withSecondBinding: (project: EditableProject) => ({
         ...project,
@@ -149,7 +149,7 @@ describe('editable row identity', () => {
       }),
     },
     {
-      kind: 'sink', label: 'Graph output', addIndex: 1,
+      kind: 'sink', label: '输出端口', addIndex: 1,
       getBinding: (project: EditableProject) => at(project.sinks),
       withSecondBinding: (project: EditableProject) => ({
         ...project,
@@ -164,22 +164,22 @@ describe('editable row identity', () => {
     const input = at(screen.getAllByLabelText(label), 1);
     const card = input.closest<HTMLElement>('article');
     if (!card) throw new Error('Expected a binding card');
-    fireEvent.change(within(card).getByLabelText(/^Options/), {
+    fireEvent.change(within(card).getByLabelText(/^配置参数/), {
       target: { value: '{second_draft' },
     });
     const section = container.querySelector<HTMLElement>('.stream-config');
     if (!section) throw new Error('Expected stream settings');
-    fireEvent.click(at(screen.getAllByRole('button', { name: `Remove ${kind}` })));
+    fireEvent.click(at(screen.getAllByRole('button', { name: kind === 'source' ? '移除输入源' : '移除输出端' })));
     expect(at(screen.getAllByLabelText(label))).toBe(input);
-    fireEvent.click(at(within(section).getAllByRole('button', { name: 'Add' }), addIndex));
+    fireEvent.click(at(within(section).getAllByRole('button', { name: '添加' }), addIndex));
     input.focus();
     fireEvent.change(input, { target: { value: 'second_renamed' } });
     expect(input).toHaveFocus();
-    expect(within(card).getByLabelText(/^Options/)).toHaveValue('{second_draft');
+    expect(within(card).getByLabelText(/^配置参数/)).toHaveValue('{second_draft');
     const newInput = at(screen.getAllByLabelText(label), 1);
     const newCard = newInput.closest('article');
     if (!newCard) throw new Error('Expected the newly added binding card');
-    expect(within(newCard).getByLabelText('Options')).not.toHaveValue('{second_draft');
+    expect(within(newCard).getByLabelText('配置参数')).not.toHaveValue('{second_draft');
     const project = JSON.parse(screen.getByTestId('project').textContent) as EditableProject;
     expect(getBinding(project)).toEqual({
       ...original,

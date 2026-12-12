@@ -28,23 +28,23 @@ describe('DataSourceEditor', () => {
     } satisfies DataSourceEditorProps;
 
     render(<DataSourceEditor {...props} />);
-    expect(screen.getByLabelText('Source ID 1')).toHaveValue('left');
-    expect(screen.getByLabelText('Graph input 2')).toHaveValue('right_source');
-    expect(screen.getByLabelText('Data 2 preview')).toHaveTextContent('value 2');
-    expect(screen.getByRole('button', { name: 'Edit data source right' }))
+    expect(screen.getByLabelText('数据源标识 1')).toHaveValue('left');
+    expect(screen.getByLabelText('输入端口 2')).toHaveValue('right_source');
+    expect(screen.getByLabelText('数据 2 预览')).toHaveTextContent('value 2');
+    expect(screen.getByRole('button', { name: '编辑数据源 right' }))
       .toHaveAttribute('aria-invalid', 'true');
-    expect(screen.getByRole('button', { name: 'Edit data source right' }))
+    expect(screen.getByRole('button', { name: '编辑数据源 right' }))
       .toHaveAccessibleDescription('CSV problem');
-    fireEvent.change(screen.getByLabelText('Graph input 2'), {
+    fireEvent.change(screen.getByLabelText('输入端口 2'), {
       target: { value: 'prices' },
     });
     expect(props.onFieldChange).toHaveBeenCalledWith(1, 'input', 'prices');
-    fireEvent.click(screen.getByRole('button', { name: 'Remove source 1' }));
+    fireEvent.click(screen.getByRole('button', { name: '移除数据源 1' }));
     expect(props.onRemove).toHaveBeenCalledWith(0);
-    fireEvent.click(screen.getByRole('button', { name: 'Add data source' }));
+    fireEvent.click(screen.getByRole('button', { name: '添加数据源' }));
     expect(props.onAdd).toHaveBeenCalledOnce();
     const file = new File(['value\n3\n'], 'right.csv', { type: 'text/csv' });
-    fireEvent.change(screen.getByLabelText('Load file 2'), {
+    fireEvent.change(screen.getByLabelText('加载文件 2'), {
       target: { files: [file] },
     });
     expect(props.onLoadFile).toHaveBeenCalledWith(1, file);
@@ -70,20 +70,20 @@ describe('DataSourceEditor', () => {
       onLoadFile: vi.fn(),
     } satisfies DataSourceEditorProps;
     const view = render(<DataSourceEditor {...initialProps} />);
-    const opener = screen.getByRole('button', { name: 'Edit data source left' });
+    const opener = screen.getByRole('button', { name: '编辑数据源 left' });
 
     opener.focus();
     fireEvent.click(opener);
     const editor = screen.getByRole('textbox', {
-      name: 'Data source data for left',
+      name: '数据源内容 left',
     });
     expect(editor).toHaveValue('[]');
     fireEvent.change(editor, { target: { value: '[{"value":7}]' } });
 
     expect(onDataChange).not.toHaveBeenCalled();
-    expect(screen.getByLabelText('Data 1 preview')).toHaveTextContent('[]');
+    expect(screen.getByLabelText('数据 1 预览')).toHaveTextContent('[]');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认' }));
 
     expect(onDataChange).toHaveBeenCalledOnce();
     expect(onDataChange).toHaveBeenCalledWith(0, '[{"value":7}]');
@@ -99,21 +99,21 @@ describe('DataSourceEditor', () => {
         ]}
       />,
     );
-    expect(screen.getByLabelText('Data 1 preview'))
+    expect(screen.getByLabelText('数据 1 预览'))
       .toHaveTextContent('[{"value":7}]');
   });
 
   it.each([
     {
-      path: 'Cancel',
+      path: '取消',
       dismiss: () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        fireEvent.click(screen.getByRole('button', { name: '取消' }));
       },
     },
     {
       path: 'close button',
       dismiss: () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Close data source editor' }));
+        fireEvent.click(screen.getByRole('button', { name: '关闭数据源编辑器' }));
       },
     },
     {
@@ -162,15 +162,15 @@ describe('DataSourceEditor', () => {
           onLoadFile={vi.fn()}
         />,
       );
-      const opener = screen.getByRole('button', { name: 'Edit data source left' });
+      const opener = screen.getByRole('button', { name: '编辑数据源 left' });
       opener.focus();
       fireEvent.click(opener);
       const editor = screen.getByRole('textbox', {
-        name: 'Data source data for left',
+        name: '数据源内容 left',
       });
       fireEvent.change(editor, { target: { value: '[{' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
-      expect(screen.getByText('Invalid inline JSON')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: '确认' }));
+      expect(screen.getByText('内嵌 JSON 格式无效')).toBeInTheDocument();
 
       dismiss();
 
@@ -180,9 +180,9 @@ describe('DataSourceEditor', () => {
 
       fireEvent.click(opener);
       expect(screen.getByRole('textbox', {
-        name: 'Data source data for left',
+        name: '数据源内容 left',
       })).toHaveValue('[]');
-      expect(screen.queryByText('Invalid inline JSON')).not.toBeInTheDocument();
+      expect(screen.queryByText('内嵌 JSON 格式无效')).not.toBeInTheDocument();
     },
   );
 
@@ -206,25 +206,25 @@ describe('DataSourceEditor', () => {
     } satisfies DataSourceEditorProps;
     const view = render(<DataSourceEditor {...props} />);
     const leftOpener = screen.getByRole('button', {
-      name: 'Edit data source left',
+      name: '编辑数据源 left',
     });
     const rightOpener = screen.getByRole('button', {
-      name: 'Edit data source right',
+      name: '编辑数据源 right',
     });
 
     expect(leftOpener).toBeDisabled();
     expect(rightOpener).toBeEnabled();
-    expect(screen.getByLabelText('Load file 1')).toBeEnabled();
-    expect(screen.getByLabelText('Load file 2')).toBeEnabled();
+    expect(screen.getByLabelText('加载文件 1')).toBeEnabled();
+    expect(screen.getByLabelText('加载文件 2')).toBeEnabled();
 
     view.rerender(
       <DataSourceEditor {...props} pendingSourceKeys={new Set()} />,
     );
     fireEvent.click(rightOpener);
 
-    expect(screen.getByLabelText('Load file 1')).toBeEnabled();
-    expect(screen.getByLabelText('Load file 2')).toBeDisabled();
-    expect(screen.getByRole('textbox', { name: 'Data source data for right' }))
+    expect(screen.getByLabelText('加载文件 1')).toBeEnabled();
+    expect(screen.getByLabelText('加载文件 2')).toBeDisabled();
+    expect(screen.getByRole('textbox', { name: '数据源内容 right' }))
       .toBeEnabled();
   });
 
@@ -246,10 +246,10 @@ describe('DataSourceEditor', () => {
       />,
     );
 
-    const preview = screen.getByLabelText('Data 1 preview').querySelector('pre');
+    const preview = screen.getByLabelText('数据 1 预览').querySelector('pre');
     expect(preview).toHaveTextContent(`${'x'.repeat(240)}…`);
     expect(preview).not.toHaveTextContent('x'.repeat(241));
-    expect(screen.getByRole('button', { name: 'Edit data source left' }))
+    expect(screen.getByRole('button', { name: '编辑数据源 left' }))
       .toBeEnabled();
   });
 
@@ -268,8 +268,8 @@ describe('DataSourceEditor', () => {
       />,
     );
 
-    expect(screen.getByText('Add one data source for every external graph input.'))
+    expect(screen.getByText('请为每个外部输入添加一个数据源。'))
       .toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Add data source' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: '添加数据源' })).toBeEnabled();
   });
 });
