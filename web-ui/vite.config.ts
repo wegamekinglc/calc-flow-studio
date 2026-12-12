@@ -6,6 +6,19 @@ export default defineConfig({
   build: {
     outDir: 'backend/src/calc_flow_studio/static',
     emptyOutDir: true,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          // Match shared dependencies before the libraries that pull them in.
+          groups: [
+            { name: 'react', test: /node_modules[\\/](?:react|react-dom)[\\/]/ },
+            { name: 'flow', test: /node_modules[\\/]@xyflow[\\/]/ },
+            { name: 'parsers', test: /node_modules[\\/]@lezer[\\/]/ },
+            { name: 'editor', test: /node_modules[\\/]@?codemirror[\\/]/ },
+          ],
+        },
+      },
+    },
   },
   server: {
     host: '127.0.0.1',

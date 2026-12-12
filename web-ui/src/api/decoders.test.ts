@@ -125,6 +125,21 @@ const batchPreview = () => ({
 });
 
 describe('batch preview decoder', () => {
+  it.each([
+    { node_timings: { n: { duration_ns: -1, input_rows: {}, output_rows: {} } } },
+    { node_timings: { n: { duration_ns: 1, input_rows: { left: 1.5 }, output_rows: {} } } },
+    { node_timings: { n: { duration_ns: 1, input_rows: {}, output_rows: [] } } },
+    { datafusion_metrics: [{ query_id: 1, node_id: [], planning_ns: 0, execution_ns: 1 }] },
+    { datafusion_metrics: [{ query_id: 1, node_id: 'n', planning_ns: '0', execution_ns: 1 }] },
+    { datafusion_metrics: [{ query_id: 1, node_id: null, execution_ns: -1 }] },
+    { datafusion_metrics: [{ query_id: 1, node_id: null, diagnostics_collected: 'true' }] },
+    { datafusion_metrics: [{ query_id: 1, node_id: null, diagnostics_collected: true, spill_bytes: -2 }] },
+  ])('rejects malformed batch metrics %j', (metrics) => {
+    const preview = batchPreview();
+    expect(() => decodeRunResponse({ ...preview, result: { ...preview.result, ...metrics } }))
+      .toThrow(ApiContractError);
+  });
+
   it('decodes calculated rows and rejects malformed row payloads', () => {
     const preview = batchPreview();
     expect(decodeRunResponse(preview)).toEqual(preview);

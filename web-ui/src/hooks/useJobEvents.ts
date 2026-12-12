@@ -1,7 +1,9 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import type { Dispatch } from 'react';
 
 import { api, ApiContractError, ApiError, pathId } from '../api/client';
+import { decodeJobEvent } from '../api/decoders';
+import { addJoinSamples, type JoinHistory } from './joinProgress';
 import { isTerminalJobStatus } from '../jobStatusModel';
 import type { JobEvent, JobResponse } from '../types';
 
@@ -12,9 +14,16 @@ export function useJobEvents(
   onUpdate: Dispatch<JobResponse>,
   onEvent: Dispatch<JobEvent>,
   onError: Dispatch<Error>,
-): void {
+  active = true,
+): JoinHistory | null {
+  const [joins, setJoins] = useState<JoinHistory | null>(null);
+  // A terminal job keeps its history. Leaving the job discards it, even if reopened later.
+  if (joins && joins.jobId !== jobId) setJoins(null);
+
   useEffect(() => {
-    if (!jobId) return;
+    if (!jobId || !active) return;
+
+    let lastSequence = -1;
 
     const controller = new AbortController();
     const isLive = (): boolean => !controller.signal.aborted;
@@ -95,14 +104,13 @@ export function useJobEvents(
       if (!isLive() || closed) return;
       if (raw instanceof MessageEvent) {
         try {
-          const event: unknown = JSON.parse(raw.data);
-          if (
-            event !== null
-            && typeof event === 'object'
-            && 'type' in event
-            && typeof event.type === 'string'
-          ) {
-            onEvent(event as JobEvent);
+          const event = decodeJobEvent(JSON.parse(raw.data), raw.type);
+          if (event.sequence > lastSequence) {
+            lastSequence = event.sequence;
+            if (event.type === 'progress' && (event.stream_joins?.length || event.stream_asof_joins?.length)) {
+              setJoins((current) => addJoinSamples(current, jobId, event));
+            }
+            onEvent(event);
           }
         } catch {
           // The status refresh still recovers from a malformed optional summary.
@@ -119,6 +127,9 @@ export function useJobEvents(
       consecutiveErrors += 1;
       if (source.readyState !== EventSource.CLOSED && consecutiveErrors < 2) return;
       closeSource();
+      if (!terminalSeen) {
+        setJoins((current) => current?.jobId === jobId ? { ...current, stale: true } : current);
+      }
       queueRefresh();
     };
     eventTypes.forEach((type) => source.addEventListener(type, refreshFromEvent));
@@ -131,5 +142,6 @@ export function useJobEvents(
       source.removeEventListener('open', handleOpen);
       source.removeEventListener('error', handleError);
     };
-  }, [jobId, onError, onEvent, onUpdate]);
+  }, [active, jobId, onError, onEvent, onUpdate]);
+  return joins;
 }

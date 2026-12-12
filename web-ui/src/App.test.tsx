@@ -2,6 +2,7 @@ import { EditorView } from '@codemirror/view';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { api } from './api/client';
 import App, { ARROW_TYPES, connectProject, flowNodeData } from './App';
 import { at, blankProject, type JobResponse, type ProjectDocument } from './types';
 
@@ -149,6 +150,7 @@ const stubProjectSaving = (
 };
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   localStorage.clear();
   sessionStorage.clear();
@@ -156,6 +158,125 @@ afterEach(() => {
 });
 
 describe('Calc Flow Studio', () => {
+  it.each([false, true])('previews confirmed edits without writing a project (saved=%s)', async (saved) => {
+    const project = { ...blankProject(), id: 'existing', name: 'Original' };
+    const request = vi.fn((url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url).endsWith('/catalog')) return response(catalog);
+      if (String(url).endsWith('/capabilities')) return response(capabilities);
+      if (String(url).endsWith('/projects')) return response(saved ? [{
+        id: project.id, name: project.name, description: '', node_count: 1,
+      }] : []);
+      if (String(url).endsWith('/projects/existing')) {
+        return response(init?.method === 'PUT' ? JSON.parse(String(init.body)) : project);
+      }
+      if (String(url).endsWith('/previews')) return response({
+        id: 'draft', project_id: JSON.parse(String(init?.body)).project_id, status: 'completed',
+        created_at: 'start', started_at: 'start', finished_at: 'end', error: null,
+        result: {
+          outputs: {}, metadata: {}, datafusion_metrics: [],
+          node_timings: { calculate: { duration_ns: 50, input_rows: { input: 1 }, output_rows: {} } },
+        },
+      });
+      throw new Error(`Unexpected request ${url}`);
+    });
+    vi.stubGlobal('fetch', withSession(request));
+    render(<App />);
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'SQL' })).toBeEnabled());
+    commitDataSourceText('sample', '[{"a":4,"b":5}]');
+    fireEvent.change(screen.getByLabelText('DataFusion expression'), { target: { value: 'total = a * b' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview draft' }));
+    const locate = await screen.findByRole('button', { name: 'Locate calculate' });
+    expect(locate).toBeEnabled();
+    const writes = request.mock.calls.filter(([, init]) => init?.method && init.method !== 'GET');
+    expect(writes).toHaveLength(1);
+    const [path, init] = at(writes);
+    expect(path).toBe('/api/v3/previews');
+    expect(init?.method).toBe('POST');
+    const payload = JSON.parse(String(init?.body));
+    expect(payload.project_id).toEqual(saved ? project.id : expect.stringMatching(/^project_/));
+    expect(payload.project.id).toBe(payload.project_id);
+    expect(payload.project.graph.nodes[0].operator.expression).toBe('total = a * b');
+    expect(payload.project.data_sources[0].data).toEqual([{ a: 4, b: 5 }]);
+    if (saved) {
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await screen.findByText('Project saved');
+      expect(locate).toBeEnabled();
+    }
+    commitDataSourceText('sample', '[{"a":7,"b":8}]');
+    expect(screen.getByText('From an earlier draft')).toBeInTheDocument();
+    expect(locate).toBeDisabled();
+  });
+
+  it('builds the edited Python draft before preview and stops on a build error', async () => {
+    const project = { ...blankProject(), name: 'Saved' };
+    const { compile, save } = stubProjectSaving([project], () => response({ detail: 'Bad build' }, 422));
+    const start = vi.spyOn(api, 'startPreview');
+    render(<App />);
+    await waitFor(() => expect(screen.getByLabelText('Project name')).toHaveValue('Saved'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Python' }));
+    const editor = EditorView.findFromDOM(await screen.findByLabelText('Python project code'));
+    if (!editor) throw new Error('Python project editor missing');
+    act(() => editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: 'broken' } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Preview draft' }));
+    await screen.findByText('Bad build');
+    expect(compile).toHaveBeenCalledWith(expect.objectContaining({ id: project.id }), 'broken');
+    expect(save).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
+
+    const built = { ...project, graph: { ...project.graph, name: 'compiled' } };
+    compile.mockImplementationOnce(() => response(built));
+    start.mockResolvedValue({
+      id: 'python', project_id: project.id, status: 'completed', created_at: 'start',
+      started_at: 'start', finished_at: 'end', error: null,
+      result: { metadata: {}, outputs: {}, node_timings: {}, datafusion_metrics: [] },
+    });
+    act(() => editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: 'fixed' } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Preview draft' }));
+    await screen.findByText('completed');
+    expect(compile).toHaveBeenLastCalledWith(expect.objectContaining({ id: project.id }), 'fixed');
+    expect(start).toHaveBeenCalledWith(project.id, built);
+    expect(save).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Project')).toHaveValue(project.id);
+    act(() => editor.dispatch({ changes: { from: 0, insert: '#' } }));
+    expect(screen.getByText('From an earlier draft')).toBeVisible();
+  });
+
+  it.each(['cancel', 'switch'])('isolates a late draft poll after %s from the next result', async (action) => {
+    stubProjectSaving([], () => response({}));
+    const base = {
+      created_at: 'start', started_at: 'start', error: null, result: null, finished_at: null,
+    };
+    const start = vi.spyOn(api, 'startPreview')
+      .mockImplementationOnce(async (id) => ({ ...base, id: 'first', project_id: id, status: 'running' }))
+      .mockImplementationOnce(async (id) => ({
+        ...base, id: 'second', project_id: id, status: 'completed', finished_at: 'end',
+        result: { metadata: {}, outputs: {}, node_timings: {}, datafusion_metrics: [] },
+      }));
+    let resolveLate!: (value: Awaited<ReturnType<typeof api.preview>>) => void;
+    const poll = vi.spyOn(api, 'preview').mockImplementation(() => new Promise((resolve) => { resolveLate = resolve; }));
+    const cancel = vi.spyOn(api, 'cancelPreview');
+    render(<App />);
+    const preview = screen.getByRole('button', { name: 'Preview draft' });
+    await waitFor(() => expect(preview).toBeEnabled());
+    fireEvent.click(preview);
+    await waitFor(() => expect(poll).toHaveBeenCalledWith('first', expect.any(AbortSignal)));
+    const first = { ...base, id: 'first', project_id: at(start.mock.calls)[0], finished_at: 'end' };
+    if (action === 'cancel') {
+      cancel.mockResolvedValue({ ...first, status: 'cancelled' });
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel batch' }));
+      await screen.findByText('cancelled');
+      expect(cancel).toHaveBeenCalledWith('first');
+    } else {
+      fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    }
+    expect(at(poll.mock.calls)[1]?.aborted).toBe(true);
+    fireEvent.click(preview);
+    await screen.findByText('completed');
+    await act(async () => resolveLate({ ...first, status: 'failed', error: 'late failure' }));
+    expect(screen.getByText('completed')).toBeInTheDocument();
+    expect(screen.queryByText('late failure')).toBeNull();
+  });
+
   it('runs confirmed batch input and displays results without starting a stream job', async () => {
     let savedProject = blankProject();
     const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
@@ -1229,6 +1350,7 @@ describe('Calc Flow Studio', () => {
     });
     fireEvent.change(fileInput);
     expect(save).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Preview draft' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Edit data source left' }))
       .toBeDisabled();
     fireEvent.click(save);

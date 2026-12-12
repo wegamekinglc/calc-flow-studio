@@ -1,11 +1,14 @@
 import type { JobEvent, JobResponse, ValidationReport } from '../types';
 import { isJobActive } from '../jobStatusModel';
+import type { JoinHistory } from '../hooks/joinProgress';
+import { JoinProgress } from './JoinProgress';
 import { StreamResults } from './StreamResults';
 
 interface ResultsPanelProps {
   validation: ValidationReport | null;
   job: JobResponse | null;
   progress: JobEvent | null;
+  joins?: JoinHistory | null;
   busy: boolean;
   cancelling?: boolean;
   onCheckpoint: () => void;
@@ -20,6 +23,7 @@ export function ResultsPanel({
   validation,
   job,
   progress,
+  joins,
   busy,
   cancelling = false,
   onCheckpoint,
@@ -130,6 +134,7 @@ export function ResultsPanel({
           </article>
         </section>
       )}
+      {joins && joins.jobId === job?.id && <JoinProgress history={joins} />}
       {job && <StreamResults key={job.id} jobId={job.id} active={active} />}
     </section>
   );

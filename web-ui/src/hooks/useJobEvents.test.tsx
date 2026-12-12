@@ -1,8 +1,9 @@
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiContractError, ApiError } from '../api/client';
 import type { JobResponse, StreamAsofJoinMetrics, StreamJoinMetrics } from '../types';
+import { ResultsPanel } from '../components/ResultsPanel';
 import { useJobEvents } from './useJobEvents';
 import { at } from '../types';
 
@@ -55,6 +56,48 @@ const job = (status: JobResponse['status']): JobResponse => ({
   error: status === 'failed' ? 'worker exited' : null,
 } as JobResponse);
 
+function joinFixture() {
+  const asof: StreamAsofJoinMetrics = {
+    node_id: 'asof',
+    left: {
+      accepted_rows: '18446744073709551615', late_rows: '0', duplicate_rows: '0',
+      watermark_micros: '-9223372036854775808', idle: false, ended: false,
+    },
+    right: {
+      accepted_rows: '1', late_rows: '0', duplicate_rows: '0',
+      watermark_micros: '9223372036854775807', idle: true, ended: false,
+    },
+    pending_left_rows: '0', retained_right_rows: '1', identity_only_rows: '0',
+    state_rows: '1', state_bytes: '9007199254740991',
+    emitted_left_rows: '18446744073709551615', matched_rows: '18446744073709551615',
+    unmatched_rows: '0', evicted_right_rows: '0', state_limit_failures: '0',
+    workspace_limit_failures: '0', output_limit_failures: '0',
+    output_watermark_micros: null,
+  };
+  const side = {
+    retained_rows: 0, retained_bytes: 0, evicted_rows: 0, late_rows: 0,
+    late_affected_batches: 0, max_lateness_micros: null,
+    null_event_time_rows: 0, null_key_rows: 0,
+    watermark_micros: '-9223372036854775808', idle: false, ended: false,
+  };
+  const join: StreamJoinMetrics = {
+    node_id: 'join', left: side,
+    right: { ...side, watermark_micros: null, idle: true },
+    emitted_match_rows: 1, state_limit_failures: 0, match_limit_failures: 0,
+  };
+  const progress = {
+    sequence: 2,
+    timestamp: '2026-01-01T00:00:02Z',
+    type: 'progress',
+    message: 'running',
+    epoch: 7,
+    throughput_rows: 42,
+    stream_asof_joins: [asof],
+    stream_joins: [join],
+  };
+  return { progress, join, asof };
+}
+
 afterEach(() => {
   FakeEventSource.instances = [];
   vi.unstubAllGlobals();
@@ -87,44 +130,7 @@ describe('useJobEvents', () => {
       useJobEvents('job-1', onUpdate, onEvent, onError);
     });
     const source = at(FakeEventSource.instances);
-    const asof: StreamAsofJoinMetrics = {
-      node_id: 'asof',
-      left: {
-        accepted_rows: '18446744073709551615', late_rows: '0', duplicate_rows: '0',
-        watermark_micros: '-9223372036854775808', idle: false, ended: false,
-      },
-      right: {
-        accepted_rows: '1', late_rows: '0', duplicate_rows: '0',
-        watermark_micros: '9223372036854775807', idle: true, ended: false,
-      },
-      pending_left_rows: '0', retained_right_rows: '1', identity_only_rows: '0',
-      state_rows: '1', state_bytes: '9007199254740991',
-      emitted_left_rows: '18446744073709551615', matched_rows: '18446744073709551615',
-      unmatched_rows: '0', evicted_right_rows: '0', state_limit_failures: '0',
-      workspace_limit_failures: '0', output_limit_failures: '0',
-      output_watermark_micros: null,
-    };
-    const side = {
-      retained_rows: 0, retained_bytes: 0, evicted_rows: 0, late_rows: 0,
-      late_affected_batches: 0, max_lateness_micros: null,
-      null_event_time_rows: 0, null_key_rows: 0,
-      watermark_micros: '-9223372036854775808', idle: false, ended: false,
-    };
-    const join: StreamJoinMetrics = {
-      node_id: 'join', left: side,
-      right: { ...side, watermark_micros: null, idle: true },
-      emitted_match_rows: 1, state_limit_failures: 0, match_limit_failures: 0,
-    };
-    const progress = {
-      sequence: 2,
-      timestamp: '2026-01-01T00:00:02Z',
-      type: 'progress',
-      message: 'running',
-      epoch: 7,
-      throughput_rows: 42,
-      stream_asof_joins: [asof],
-      stream_joins: [join],
-    };
+    const { progress } = joinFixture();
     act(() => {
       source.emit('progress', JSON.stringify(progress));
     });
@@ -133,6 +139,71 @@ describe('useJobEvents', () => {
     expect(onEvent).toHaveBeenCalledWith(progress);
     expect(onError).not.toHaveBeenCalled();
     expect(source.url).toBe('/api/v3/jobs/job-1/events');
+  });
+
+  it('compares ordered Join samples exactly and marks polling stale until a job switch', async () => {
+    vi.stubGlobal('EventSource', FakeEventSource);
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(JSON.stringify(
+      url.endsWith('/outputs') ? { outputs: {} } : job('running'),
+    ))));
+    const { progress, join, asof } = joinFixture();
+    const onUpdate = vi.fn();
+    const onEvent = vi.fn();
+    const onError = vi.fn();
+    const { result, rerender } = renderHook(({ id, active }) =>
+      useJobEvents(id, onUpdate, onEvent, onError, active),
+    { initialProps: { id: 'job-1', active: true } });
+    const source = at(FakeEventSource.instances);
+    const emit = (data: unknown) => source.emit('progress', JSON.stringify(data));
+    const first = { ...progress, stream_asof_joins: [{ ...asof, node_id: join.node_id }] };
+    await act(async () => { emit(first); });
+    const panel = () => (
+      <ResultsPanel job={job('running')} validation={null} progress={null} joins={result.current}
+        busy={false} onCheckpoint={vi.fn()} onShutdown={vi.fn()} onCancel={vi.fn()} />
+    );
+    const view = render(panel());
+    expect(screen.getAllByText('No comparison yet').length).toBeGreaterThan(0);
+    const second = {
+      ...first, sequence: 5, timestamp: '2026-01-01T00:00:05Z',
+      stream_joins: [{ ...join, left: {
+        ...join.left, retained_rows: Number.MAX_SAFE_INTEGER + 1, watermark_micros: '9223372036854775807',
+      } }],
+      stream_asof_joins: [{ ...asof, node_id: join.node_id, pending_left_rows: '18446744073709551615' }],
+    };
+    await act(async () => {
+      emit(second);
+      emit({ ...first, sequence: 5 });
+      emit({ ...first, sequence: 3 });
+      emit({ ...first, sequence: 6, stream_asof_joins: [{ ...asof, pending_left_rows: '18446744073709551616' }] });
+      emit({ ...first, sequence: 7, stream_joins: [{ ...join, left: { ...join.left, idle: 'false' } }] });
+    });
+    view.rerender(panel());
+    expect(onEvent).toHaveBeenCalledTimes(2);
+    const regular = within(screen.getByRole('article', { name: 'Join · join' }));
+    const temporal = within(screen.getByRole('article', { name: 'ASOF · join' }));
+    expect(regular.getByText('+18446744073709551615')).toBeVisible();
+    expect(regular.getByText('Unsafe integer')).toBeVisible();
+    expect(regular.queryByText('+9007199254740992')).toBeNull();
+    expect(temporal.getByText('+18446744073709551615')).toBeVisible();
+    await act(async () => {
+      emit({ ...first, sequence: 8, timestamp: '2026-01-01T00:00:08Z', stream_joins: [] });
+      source.readyState = FakeEventSource.CLOSED;
+      source.emit('error');
+    });
+    view.rerender(panel());
+    expect(temporal.getByText('-18446744073709551615')).toBeVisible();
+    expect(temporal.queryByText(first.timestamp)).toBeNull();
+    expect(temporal.getByText(second.timestamp)).toBeVisible();
+    expect(regular.getByText('+18446744073709551615')).toBeVisible();
+    expect(screen.getByText(/Samples stale/)).toBeVisible();
+    expect(source.close).toHaveBeenCalledOnce();
+    rerender({ id: 'job-1', active: false });
+    view.rerender(panel());
+    expect(screen.getByRole('article', { name: 'ASOF · join' })).toBeInTheDocument();
+    rerender({ id: 'job-2', active: true });
+    expect(result.current).toBeNull();
+    rerender({ id: 'job-1', active: true });
+    expect(result.current).toBeNull();
   });
 
   it('receives the final progress before closing on a terminal job', async () => {
@@ -147,13 +218,16 @@ describe('useJobEvents', () => {
       useJobEvents('job-1', onUpdate, onEvent, vi.fn());
     });
     const source = at(FakeEventSource.instances);
+    const initial = {
+      type: 'progress', sequence: 0, timestamp: '2026-01-01T00:00:00Z', message: 'running', throughput_rows: 0,
+    };
     await act(async () => {
-      source.emit('progress', JSON.stringify({ type: 'progress', throughput_rows: 0 }));
+      source.emit('progress', JSON.stringify(initial));
     });
     expect(onUpdate).not.toHaveBeenCalled();
     expect(source.close).not.toHaveBeenCalled();
 
-    const finalProgress = { type: 'progress', throughput_rows: 8 };
+    const finalProgress = { ...initial, sequence: 1, throughput_rows: 8 };
     act(() => {
       source.emit('progress', JSON.stringify(finalProgress));
       source.emit('terminal');

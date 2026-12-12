@@ -36,6 +36,9 @@ for your platform:
 In **Batch** mode, **Run batch** saves the confirmed input data, executes the
 calculation in a bounded worker, and displays the output rows in **Results
 preview**. The default `total = a + b` example returns totals `3` and `7`.
+Use **Preview draft** to try the confirmed inputs without creating or updating
+a project. Python still runs with local process permissions. **Node timings**
+shows full port counts and per-query details for the preview.
 An active calculation exposes **Cancel batch**; failures and timeouts appear in
 the results panel. In **Stream** mode, **Start job** uses the configured
 connector sources and sinks and exposes the continuous job controls.
@@ -59,7 +62,9 @@ mode and edits checkpoint, batch, connector, format, secret-reference,
 watermark, delivery, and managed-state settings without placing credentials in
 the document. The Job observatory starts persistent stream jobs, resumes SSE
 status after disconnects, displays bounded metrics and results, and exposes
-checkpoint, graceful shutdown, and cancellation controls.
+checkpoint, graceful shutdown, and cancellation controls. **Join progress**
+compares the last two samples on both sides of each Join or ASOF node and
+marks samples stale when the browser falls back to polling.
 
 Stream-mode projects can add **Snapshot SQL** nodes to query the latest complete
 relations. The inspector edits their SQL, input aliases, schemas, and registered

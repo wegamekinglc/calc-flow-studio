@@ -257,6 +257,7 @@ test.describe('stream Join studio workflow', () => {
       `stream_join_edit_${runTag}`,
       `stream_join_run_${runTag}`,
       `stream_join_fail_${runTag}`,
+      `stream_join_poll_${runTag}`,
     ]) {
       await deleteWithLaunchToken(request, `${projectsUrl}/${id}`);
     }
@@ -372,6 +373,11 @@ test.describe('stream Join studio workflow', () => {
       timeout: 20_000,
     });
 
+    const samples = page.getByRole('article', { name: 'Join · match' });
+    await expect(samples.getByRole('table', { name: 'Left' })).toBeVisible();
+    await expect(samples.getByRole('table', { name: 'Right' })).toBeVisible();
+    await expect(samples.getByText('Retained rows')).toHaveCount(2);
+
     // Join metrics reach the job document through the real worker; the
     // started run is the newest one for the project.
     const joinJob = await latestJob(request, fixture.id);
@@ -405,6 +411,60 @@ test.describe('stream Join studio workflow', () => {
     expect(stream).toContain('"emitted_match_rows"');
 
     await deleteWithLaunchToken(request, `${projectsUrl}/${fixture.id}`);
+  });
+
+  test('marks disconnected samples stale, keeps them at completion and clears them on restart', async ({ page, request }) => {
+    const projectId = `stream_join_poll_${runTag}`;
+    await resetProject(request, {
+      id: projectId, maxMatchesPerBatch: 1000, rowsPerSide: 1, checkpointIntervalMs: 60_000,
+    });
+    const job = {
+      id: 'first', project_id: projectId, status: 'running',
+      created_at: '2026-01-01T00:00:00Z', started_at: '2026-01-01T00:00:01Z',
+      finished_at: null, error: null, error_code: null, reason_code: null,
+    };
+    const completed = { ...job, status: 'completed', finished_at: '2026-01-01T00:00:07Z' };
+    let finish = false;
+    await page.route('**/api/v3/jobs', (route) => route.fulfill({
+      json: route.request().method() === 'GET' ? [] : finish ? { ...completed, id: 'second' } : job,
+    }));
+    await page.route('**/api/v3/jobs/*/outputs', (route) => route.fulfill({ json: { outputs: {} } }));
+    await page.route('**/api/v3/jobs/first', (route) => route.fulfill({ json: finish ? completed : job }));
+    let streams = 0;
+    await page.route('**/api/v3/jobs/first/events', (route) => {
+      // The browser reconnects after EOF. HTTP 204 closes the EventSource permanently.
+      if (++streams > 1) return route.fulfill({ status: 204 });
+      const side = {
+        retained_rows: 1, retained_bytes: 0, evicted_rows: 0, late_rows: 0,
+        late_affected_batches: 0, max_lateness_micros: null, null_event_time_rows: 0,
+        null_key_rows: 0, watermark_micros: '9007199254740993', idle: false, ended: false,
+      };
+      const events = [2, 3].map((sequence) => ({
+        type: 'progress', sequence, timestamp: `2026-01-01T00:00:0${sequence}Z`, message: 'running',
+        stream_joins: [{
+          node_id: 'match', left: { ...side, retained_rows: sequence }, right: side,
+          emitted_match_rows: 1, state_limit_failures: 0, match_limit_failures: 0,
+        }],
+      }));
+      return route.fulfill({
+        contentType: 'text/event-stream',
+        body: 'retry: 50\n\n' + events.map((event) => `event: progress\ndata: ${JSON.stringify(event)}\n\n`).join(''),
+      });
+    });
+    await page.goto('/');
+    await page.getByLabel('Project', { exact: true }).selectOption(projectId);
+    const start = page.getByRole('button', { name: 'Start job', exact: true });
+    await start.click();
+    const comparison = page.getByRole('region', { name: 'Join progress' });
+    await expect(comparison.getByText(/Samples stale/)).toBeVisible();
+    await expect(comparison.getByText('+1', { exact: true })).toBeVisible();
+    await expect(comparison.getByText('9007199254740993')).toHaveCount(4);
+    finish = true;
+    await expect(start).toBeEnabled();
+    await expect(comparison.getByText('+1', { exact: true })).toBeVisible();
+    await start.click();
+    await expect(page.getByRole('region', { name: 'Continuous job metrics' })).toContainText('second');
+    await expect(comparison).toHaveCount(0);
   });
 
   test('surfaces the typed join failure reason on the worker path', async ({ page, request }) => {

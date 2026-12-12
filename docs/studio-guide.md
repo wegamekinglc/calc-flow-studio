@@ -32,6 +32,23 @@ returns `3` and `7`. **Cancel batch** stops an active worker; failures and
 timeouts appear in the same panel. Preview limits come from the project's
 batch runtime options.
 
+Choose **Preview draft** beside **Run batch** to try a change without creating
+or updating a project. Wait for files to finish loading and confirm your input
+edits first. For example, save the initial project, change the expression to
+`total = a * b`, and preview the draft. You should see `2` and `12`. Reopen the
+saved project to get the original addition back. Draft previews use the same
+worker limits and **Cancel batch** control. Editing the graph or inputs keeps
+the result visible with a **From an earlier draft** label. **Save**,
+**Validate**, and **Run batch** still write ordinary projects to storage.
+
+**Node timings** lists the slowest nodes first. Port counts cover the full
+calculation even when the output preview is truncated. Expand **DataFusion
+queries** to inspect each query's planning time, execution time and spill
+bytes. Spill is unavailable when diagnostics are off. Queries without a node
+ID appear under **Unassigned queries**. Node and query timings can overlap,
+so adding them can double-count work. **Locate** selects the node on the SQL
+canvas and opens its inspector while the graph and inputs match the run.
+
 Schema field names and Source/Sink binding names keep keyboard focus during
 continuous edits. For stream Source/Sink cards, **Options** accepts a JSON
 object as you type. A valid object updates the editable project immediately;
@@ -62,9 +79,11 @@ format. Studio compiles the current calculation and lays out the graph when you
 save, validate, or run it in the Python workspace. If the build fails, Studio
 shows the error and keeps the previous saved version. Switching to another
 saved project opens its SQL workspace.
-Python runs with the permissions of the Studio process. Drafts are kept in
-the current browser, and saved or exported project documents carry the built
-graph.
+**Preview draft** also builds the current Python source and updates the
+editor graph. Switch to **SQL** to locate a compiled node. Skipping project
+storage still allows Python to run with the permissions of the Studio process.
+The browser keeps source drafts locally. Saved and exported projects contain
+the built graph.
 
 The SQL and Python editors highlight syntax, suggest completions as you type
 or on `Ctrl+Space`, and show syntax errors with the available line and column.
@@ -174,6 +193,23 @@ finishes. It covers up to 16 recent completed checkpoints and displays up
 to 1,000 rows per output binding, subject to response size limits. In the
 streaming results API, row integers outside JavaScript's safe integer range
 are decimal strings, including in nested values.
+
+### Compare Join progress
+
+In **Job observatory**, **Join progress** shows the two latest samples for each
+Join or ASOF node, with timestamps. Compare left and right watermarks in
+microseconds, late rows, idle and ended flags. Join shows retained rows on
+both sides. ASOF shows pending left rows and retained right rows. Changes are
+the latest reading minus the previous one. A stationary watermark can help
+explain a growing queue. Check the job status to determine the outcome.
+
+A first sample or a missing watermark has no comparison. Studio preserves
+decimal watermarks and ASOF counters exactly and skips differences for unsafe
+numeric Join counters. If the event stream falls back to status polling,
+**Samples stale** marks the last available readings. They remain visible at
+completion. Changing jobs or reloading the page clears the in-memory history.
+
+### Checkpoint storage
 
 Checkpoint storage requires a graph name containing only ASCII letters,
 numbers, dots, underscores, or dashes. Existing projects using `Main pipeline`
