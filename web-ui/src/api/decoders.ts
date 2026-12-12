@@ -1,3 +1,4 @@
+import type { JobEvent } from '../types';
 import type { components } from './schema';
 
 type CapabilitiesResponse = components['schemas']['CapabilitiesResponse'];
@@ -602,6 +603,33 @@ export const decodeJobOutputsResponse = (value: unknown): JobOutputsResponse => 
   return value as JobOutputsResponse;
 };
 
+const metricIntegerAt = (value: unknown, path: string): void => {
+  if (!Number.isSafeInteger(integerAt(value, path))) fail(path, 'expected a safe integer');
+};
+
+const nodeTimingAt = (value: unknown, path: string): void => {
+  const timing = objectAt(value, path);
+  metricIntegerAt(timing.duration_ns, `${path}.duration_ns`);
+  for (const field of ['input_rows', 'output_rows']) {
+    const ports = objectAt(timing[field], `${path}.${field}`);
+    for (const [name, rows] of Object.entries(ports)) {
+      metricIntegerAt(rows, `${path}.${field}.${name}`);
+    }
+  }
+};
+
+const queryMetricAt = (value: unknown, path: string): void => {
+  const metric = objectAt(value, path);
+  metricIntegerAt(metric.query_id, `${path}.query_id`);
+  nullableStringAt(metric.node_id, `${path}.node_id`);
+  for (const field of ['planning_ns', 'execution_ns', 'spill_bytes']) {
+    if (field in metric) metricIntegerAt(metric[field], `${path}.${field}`);
+  }
+  if ('diagnostics_collected' in metric) {
+    booleanAt(metric.diagnostics_collected, `${path}.diagnostics_collected`);
+  }
+};
+
 const previewResultAt = (value: unknown): void => {
   const result = objectAt(value, 'preview.result');
   exactKeys(result, ['outputs', 'node_timings', 'datafusion_metrics', 'metadata'], 'preview.result');
@@ -609,8 +637,11 @@ const previewResultAt = (value: unknown): void => {
   Object.entries(outputs).forEach(([name, output]) => {
     outputPreviewAt(output, `preview.result.outputs.${name}`);
   });
-  objectAt(result.node_timings, 'preview.result.node_timings');
-  arrayAt(result.datafusion_metrics, 'preview.result.datafusion_metrics');
+  const timings = objectAt(result.node_timings, 'preview.result.node_timings');
+  Object.entries(timings).forEach(([id, timing]) => nodeTimingAt(timing, `preview.result.node_timings.${id}`));
+  arrayAt(result.datafusion_metrics, 'preview.result.datafusion_metrics').forEach((metric, index) => {
+    queryMetricAt(metric, `preview.result.datafusion_metrics[${index}]`);
+  });
   jsonAt(objectAt(result.metadata, 'preview.result.metadata'), 'preview.result.metadata');
 };
 
@@ -651,6 +682,79 @@ export const decodeRunResponse = (value: unknown): RunResponse => {
     activePreviewAt(preview, status);
   } else terminalPreviewAt(preview, status);
   return value as RunResponse;
+};
+
+const decimalAt = (value: unknown, path: string, signed = false): void => {
+  const text = stringAt(value, path);
+  if (text.length > 20 || !/^(0|-?[1-9][0-9]*)$/.test(text)) fail(path, 'invalid decimal integer');
+  const number = BigInt(text);
+  if (signed ? BigInt.asIntN(64, number) !== number : BigInt.asUintN(64, number) !== number) {
+    fail(path, 'integer outside 64-bit range');
+  }
+};
+
+const joinMetricsAt = (value: unknown, path: string, asof: boolean): void => {
+  const ids = new Set<string>();
+  arrayAt(value, path).forEach((item, index) => {
+    const base = `${path}[${index}]`;
+    const metric = objectAt(item, base);
+    const id = stringAt(metric.node_id, `${base}.node_id`);
+    if (!id || ids.has(id)) fail(base, 'expected a unique node ID');
+    ids.add(id);
+    for (const side of ['left', 'right']) {
+      const data = objectAt(metric[side], `${base}.${side}`);
+      for (const flag of ['idle', 'ended']) booleanAt(data[flag], `${base}.${side}.${flag}`);
+      if (data.watermark_micros !== null) {
+        decimalAt(data.watermark_micros, `${base}.${side}.watermark_micros`, true);
+      }
+      if (asof) {
+        for (const field of ['accepted_rows', 'late_rows', 'duplicate_rows']) {
+          decimalAt(data[field], `${base}.${side}.${field}`);
+        }
+      } else {
+        for (const field of ['retained_rows', 'retained_bytes', 'evicted_rows', 'late_rows',
+          'late_affected_batches', 'null_event_time_rows', 'null_key_rows']) {
+          integerAt(data[field], `${base}.${side}.${field}`);
+        }
+        if (data.max_lateness_micros != null) {
+          integerAt(data.max_lateness_micros, `${base}.${side}.max_lateness_micros`);
+        }
+      }
+    }
+    if (asof) {
+      for (const field of ['pending_left_rows', 'retained_right_rows', 'identity_only_rows',
+        'state_rows', 'state_bytes', 'emitted_left_rows', 'matched_rows', 'unmatched_rows',
+        'evicted_right_rows', 'state_limit_failures', 'workspace_limit_failures', 'output_limit_failures']) {
+        decimalAt(metric[field], `${base}.${field}`);
+      }
+      if (metric.output_watermark_micros !== null) {
+        decimalAt(metric.output_watermark_micros, `${base}.output_watermark_micros`, true);
+      }
+    } else {
+      for (const field of ['emitted_match_rows', 'state_limit_failures', 'match_limit_failures']) {
+        integerAt(metric[field], `${base}.${field}`);
+      }
+    }
+  });
+};
+
+export const decodeJobEvent = (value: unknown, type: string): JobEvent => {
+  const event = objectAt(value, 'event');
+  if (event.type !== type) fail('event.type', 'does not match the SSE event');
+  metricIntegerAt(event.sequence, 'event.sequence');
+  const timestamp = stringAt(event.timestamp, 'event.timestamp');
+  if (!Number.isFinite(Date.parse(timestamp))) fail('event.timestamp', 'invalid sample time');
+  stringAt(event.message, 'event.message');
+  for (const field of ['state', 'watermark']) {
+    if (field in event) stringAt(event[field], `event.${field}`);
+  }
+  for (const field of ['epoch', 'throughput_rows', 'queue_envelopes', 'queue_rows', 'queue_bytes',
+    'backpressure_events', 'late_rows']) {
+    if (field in event) integerAt(event[field], `event.${field}`);
+  }
+  if (event.stream_joins != null) joinMetricsAt(event.stream_joins, 'event.stream_joins', false);
+  if (event.stream_asof_joins != null) joinMetricsAt(event.stream_asof_joins, 'event.stream_asof_joins', true);
+  return value as JobEvent;
 };
 
 export const decodeJobResponse = (value: unknown): JobResponse => {

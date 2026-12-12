@@ -216,6 +216,7 @@ const toolbarControls = (page: Page): MeasuredControl[] => [
     label: 'Validate',
     locator: page.getByRole('button', { name: 'Validate', exact: true }),
   },
+  { label: 'Preview draft', locator: page.getByRole('button', { name: 'Preview draft' }) },
   {
     label: 'Run batch',
     locator: page.getByRole('button', { name: 'Run batch', exact: true }),
@@ -420,6 +421,72 @@ test.describe('Data Source dialog and toolbar layout', () => {
       await dialog.getByRole('button', { name: 'Cancel' }).click();
       await expect(opener).toBeFocused();
     });
+  }
+});
+
+test('previews a new draft and a changed formula without writing either to the project store', async ({ page, request }) => {
+  const original = await (await request.get(projectsUrl)).json();
+  await page.goto('/');
+  const project = page.getByLabel('Project', { exact: true });
+  const preview = page.getByRole('button', { name: 'Preview draft' });
+  const fresh = page.getByRole('button', { name: 'New', exact: true });
+  const expression = page.getByLabel('DataFusion expression');
+  const totals = page.getByRole('region', { name: 'Batch output output' }).locator('tbody tr td:last-child');
+  await expect(page.getByRole('tab', { name: 'SQL' })).toBeEnabled();
+  await fresh.click();
+  await preview.click();
+  await expect(totals).toHaveText(['3', '7'], { timeout: 15_000 });
+  await expect(project).toHaveValue('');
+  expect(await (await request.get(projectsUrl)).json()).toEqual(original);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(project).toHaveValue(/^project_/);
+  const id = await project.inputValue();
+  try {
+    await expression.fill('total = a * b');
+    await preview.click();
+    await expect(totals).toHaveText(['2', '12'], { timeout: 15_000 });
+    await fresh.click();
+    await project.selectOption(id);
+    await expect(expression).toHaveValue('total = a + b');
+    await page.getByRole('button', { name: 'Run batch', exact: true }).click();
+    await expect(totals).toHaveText(['3', '7'], { timeout: 15_000 });
+  } finally {
+    await deleteWithLaunchToken(request, `${projectsUrl}/${id}`);
+  }
+});
+
+test('orders node timings and locates nodes only on the matching canvas', async ({ page, request }) => {
+  const data = {
+    ...twoSourceProject, id: 'timings_e2e',
+    runtime: { ...twoSourceProject.runtime, options: { ...twoSourceProject.runtime.options, output_rows: 1 } },
+  };
+  const created = await postWithLaunchToken(request, projectsUrl, { data });
+  expect(created.status()).toBe(201);
+  try {
+    await page.goto('/');
+    await page.getByLabel('Project', { exact: true }).selectOption(data.id);
+    const submitted = page.waitForResponse((response) => response.url().endsWith('/previews'));
+    await page.getByRole('button', { name: 'Preview draft' }).click();
+    const { id } = await (await submitted).json();
+    const panel = page.getByRole('region', { name: 'Node timings' });
+    await expect(panel).toBeVisible({ timeout: 15_000 });
+    const result = await (await request.get(`http://127.0.0.1:8765/api/v3/previews/${id}`)).json();
+    const timings: Record<string, { duration_ns: number }> = result.result.node_timings;
+    const ranked = Object.keys(timings).sort((a, b) => timings[b].duration_ns - timings[a].duration_ns);
+    expect(ranked).toHaveLength(3);
+    await expect(panel.locator('article > .node-timing > strong')).toHaveText(ranked);
+    await expect(page.locator('.output-card tbody tr')).toHaveCount(1);
+    const join = panel.getByRole('article', { name: 'join_result' });
+    await expect(join.getByText('left · 2')).toBeVisible();
+    const locate = join.getByRole('button', { name: 'Locate join_result' });
+    await locate.click();
+    await expect(page.getByLabel('Node ID', { exact: true })).toHaveValue('join_result');
+    await expect(page.locator('.react-flow__node.selected')).toContainText('join_result');
+    await page.getByRole('textbox', { name: 'DataFusion SQL', exact: true }).fill('SELECT * FROM left');
+    await expect(page.getByText('From an earlier draft')).toBeVisible();
+    await expect(locate).toBeDisabled();
+  } finally {
+    await deleteWithLaunchToken(request, `${projectsUrl}/${data.id}`);
   }
 });
 

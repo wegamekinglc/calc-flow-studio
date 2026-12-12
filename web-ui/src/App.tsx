@@ -10,11 +10,13 @@ import {
   type EdgeChange,
   type NodeChange,
   type NodeTypes,
+  type ReactFlowInstance,
 } from '@xyflow/react';
 import {
   useCallback,
   useEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
   type CSSProperties,
@@ -76,6 +78,12 @@ import {
 
 type FlowNode = CalculationFlowNode;
 type NodeMeasurement = NonNullable<FlowNode['measured']>;
+interface BatchRun {
+  preview: RunResponse;
+  draft: boolean;
+  revision: number;
+}
+
 interface StreamExampleRun {
   project: ProjectDocument;
   jobId: string;
@@ -283,7 +291,12 @@ export default function App() {
   const [validation, setValidation] = useState<ValidationReport | null>(null);
   const [job, setJob] = useState<JobResponse | null>(null);
   const [cancellingJobId, setCancellingJobId] = useState<string | null>(null);
-  const [preview, setPreview] = useState<RunResponse | null>(null);
+  const [batchRun, setBatchRun] = useState<BatchRun | null>(null);
+  const preview = batchRun?.preview ?? null;
+  // Saving or validating unchanged inputs creates new objects without an editor change.
+  const [revision, noteEdit] = useReducer((value: number) => value + 1, 0);
+  const snapshotCurrent = batchRun?.revision === revision;
+  const canvas = useRef<ReactFlowInstance<FlowNode, Edge> | null>(null);
   const [progress, setProgress] = useState<JobEvent | null>(null);
   const [message, setMessage] = useState('');
   const { busy, run } = useBusyAction(setMessage);
@@ -331,7 +344,7 @@ export default function App() {
       setValidation(null);
       setJob(null);
       setCancellingJobId(null);
-      setPreview(null);
+      setBatchRun(null);
       setProgress(null);
     },
     [resetSourceDrafts],
@@ -418,6 +431,7 @@ export default function App() {
     const next = typeof update === 'function'
       ? update(projectRef.current)
       : update;
+    if (next !== projectRef.current) noteEdit();
     projectRef.current = next;
     setProject(next);
     setValidation(null);
@@ -438,19 +452,18 @@ export default function App() {
     setMessage(error.message);
   }, []);
 
-  const observedJobId = job !== null && isJobActive(job.status)
-    ? job.id
-    : null;
-  useJobEvents(observedJobId, handleJobUpdate, handleJobEvent, handleJobError);
+  const activeJob = job !== null && isJobActive(job.status);
+  const joins = useJobEvents(job?.id ?? null, handleJobUpdate, handleJobEvent, handleJobError, activeJob);
 
   const observedPreviewId = preview?.status === 'pending' || preview?.status === 'running'
     ? preview.id : null;
   const handlePreviewUpdate = useCallback((next: RunResponse) => {
-    setPreview((current) => current?.id === next.id
-      && (current.status === 'pending' || current.status === 'running') ? next : current);
+    setBatchRun((current) => current?.preview.id === next.id && current.preview.project_id === next.project_id
+      && (current.preview.status === 'pending' || current.preview.status === 'running')
+      ? { ...current, preview: next } : current);
   }, []);
   const handlePreviewError = useCallback((error: Error) => {
-    setPreview(null);
+    setBatchRun(null);
     setMessage(error.message);
   }, []);
   useBatchPreview(observedPreviewId, handlePreviewUpdate, handlePreviewError);
@@ -468,6 +481,8 @@ export default function App() {
       })),
     [project.graph.nodes, selectedNodeId, nodeMeasurements],
   );
+
+  const canvasIds = useMemo(() => new Set(project.graph.nodes.map((node) => node.id)), [project.graph.nodes]);
 
   const flowEdges = useMemo<Edge[]>(
     () =>
@@ -547,6 +562,8 @@ export default function App() {
       replaceEditableProject(saved, true, authoring);
     } else {
       if (authoring === 'python') {
+        // A Python build can replace the entire SQL canvas and its bindings.
+        noteEdit();
         resetSourceDrafts(saved.data_sources);
         setValidation(null);
       }
@@ -570,11 +587,12 @@ export default function App() {
 
   const prepareForExecution = async (
     prepared: EditableProject,
+    previewDraft = false,
   ): Promise<{ id: string; draft?: ProjectDocument }> => {
-    const inline = isMarketValueExample && !persisted;
+    const inline = previewDraft || (isMarketValueExample && !persisted);
     const executable = await buildProject(prepared);
     if (inline) {
-      if (authoring === 'python') replaceEditableProject(executable, false, authoring);
+      if (authoring === 'python') replaceEditableProject(executable, persisted, authoring);
       return { id: executable.id, draft: executable };
     }
     return { id: (await persistProject(executable, 'execute')).id };
@@ -626,16 +644,18 @@ export default function App() {
     setMessage(report.valid ? 'Graph compiled successfully' : 'Validation failed');
   });
 
-  const runBatch = () => run(async () => {
+  const runBatch = (previewDraft = false) => run(async () => {
     const prepared = prepareProject();
     if (prepared?.runtime.mode !== 'batch') return;
-    const { id, draft } = await prepareForExecution(prepared);
-    setPreview(await api.startPreview(id, draft));
+    const { id, draft } = await prepareForExecution(prepared, previewDraft);
+    const submitted = await api.startPreview(id, draft);
+    if (submitted.project_id !== id) throw new ApiContractError('Preview returned a different project');
+    setBatchRun({ preview: submitted, draft: !!draft, revision });
     setMessage('Batch calculation started');
   });
 
   const cancelBatch = () => run(async () => {
-    if (preview) setPreview(await api.cancelPreview(preview.id));
+    if (preview) handlePreviewUpdate(await api.cancelPreview(preview.id));
   });
 
   const startJob = () => {
@@ -731,6 +751,7 @@ export default function App() {
     invalidateFileRead = true,
   ) => {
     const draftKey = sourceDraftsRef.current[index]?.key;
+    noteEdit();
     if (invalidateFileRead && draftKey) {
       fileReadTokensRef.current.delete(draftKey);
     }
@@ -940,7 +961,6 @@ export default function App() {
   };
 
   const persistenceBusy = busy || pendingFileReads > 0;
-  const activeJob = job !== null && isJobActive(job.status);
   const cancellingJob = activeJob && job.id === cancellingJobId;
   const buildBlocked = persistenceBusy || (authoring === 'python' && pythonDraft.source === null);
   const workspaceLayout = useMemo(
@@ -1043,9 +1063,21 @@ export default function App() {
             {authoring === 'python' ? 'Build & validate' : 'Validate'}
           </button>
           {project.runtime.mode === 'batch' ? (
-            <button className="run-button topbar-control" type="button" disabled={buildBlocked || observedPreviewId !== null} onClick={() => void runBatch()}>
-              {authoring === 'python' ? 'Build & run batch' : 'Run batch'}
-            </button>
+            <>
+              {(!isMarketValueExample || persisted) && (
+                <button
+                  className="ghost-button topbar-control"
+                  type="button"
+                  disabled={initializing || buildBlocked || observedPreviewId !== null}
+                  onClick={() => void runBatch(true)}
+                >
+                  Preview draft
+                </button>
+              )}
+              <button className="run-button topbar-control" type="button" disabled={buildBlocked || observedPreviewId !== null} onClick={() => void runBatch()}>
+                {authoring === 'python' ? 'Build & run batch' : 'Run batch'}
+              </button>
+            </>
           ) : (
             <>
               {activeJob ? (
@@ -1135,6 +1167,7 @@ export default function App() {
                 key={project.id}
                 nodes={flowNodes}
                 edges={flowEdges}
+                onInit={(instance) => { canvas.current = instance; }}
                 onNodesChange={onNodesChange}
                 onEdgesChange={onEdgesChange}
                 onConnect={onConnect}
@@ -1156,6 +1189,8 @@ export default function App() {
                 <p>
                   Define <code>calculate(inputs)</code> using the project’s input tables.
                   Return named tables and set their format with <code>output(table, format=...)</code>.
+                  {' '}Python builds run with local Studio process permissions.
+                  {project.runtime.mode === 'batch' && ' Draft previews rebuild the editor graph and skip project storage only. Switch to SQL to locate nodes.'}
                 </p>
                 {pythonDraft.source !== null ? (
                   <CodeEditor
@@ -1165,6 +1200,7 @@ export default function App() {
                     value={pythonDraft.source}
                     disabled={busy}
                     onChange={(source) => {
+                      noteEdit();
                       pythonDraft.onChange(source);
                       setValidation(null);
                     }}
@@ -1218,11 +1254,25 @@ export default function App() {
       </section>
 
       {project.runtime.mode === 'batch' ? (
-        <BatchResultsPanel preview={preview} validation={validation} busy={busy} onCancel={() => void cancelBatch()} />
+        <BatchResultsPanel
+          preview={preview}
+          validation={validation}
+          busy={busy}
+          draft={batchRun?.draft}
+          outdated={!snapshotCurrent}
+          onCancel={() => void cancelBatch()}
+          canLocate={(id) => snapshotCurrent && authoring === 'sql' && canvasIds.has(id)}
+          onLocate={(id) => {
+            setSelectedNodeId(id);
+            void canvas.current?.fitView({ nodes: [{ id }], maxZoom: 1.2 });
+            document.getElementById('studio-authoring-panel-sql')?.scrollIntoView({ block: 'center' });
+          }}
+        />
       ) : <ResultsPanel
         validation={validation}
         job={job}
         progress={progress}
+        joins={joins}
         busy={busy}
         cancelling={cancellingJob}
         onCheckpoint={() => void checkpointJob()}
