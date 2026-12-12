@@ -19,6 +19,10 @@ def project_openapi(app: FastAPI) -> dict:
             component = model.__name__
             prefix = f"#/components/schemas/{component}/$defs/"
             schema["components"]["schemas"][component] = _rebase_refs(canonical, prefix)
+        models = schema["components"]["schemas"]
+        models["RunPlan"]["properties"]["graph"] = models["ProjectDocument"][
+            "properties"
+        ]["graph"]
         app.openapi_schema = schema
     return app.openapi_schema
 

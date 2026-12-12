@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { at, blankProject, type ConnectorCapability } from '../types';
-import { StreamConfigEditor } from './StreamConfigEditor';
+import { RuntimeMode, StreamConfigEditor } from './StreamConfigEditor';
 
 const connectors: ConnectorCapability[] = [
   {
@@ -31,14 +31,14 @@ describe('StreamConfigEditor', () => {
     const project = blankProject();
     const legacy = { ...project, graph: { ...project.graph, name: 'Main pipeline' } };
     render(
-      <StreamConfigEditor
+      <RuntimeMode
         project={legacy}
         connectors={connectors}
         onChange={onChange}
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Stream' }));
+    fireEvent.click(screen.getByRole('button', { name: '流处理' }));
 
     expect(onChange).toHaveBeenCalledOnce();
     expect(at(onChange.mock.calls)[0]).toMatchObject({
@@ -94,12 +94,12 @@ describe('StreamConfigEditor', () => {
       />,
     );
 
-    fireEvent.change(screen.getByLabelText('Checkpoint interval (ms)'), {
+    fireEvent.change(screen.getByLabelText('检查点间隔（毫秒）'), {
       target: { value: '5000' },
     });
     expect(at(onChange.mock.calls)[0].runtime.options.checkpoint_interval_ms).toBe(5000);
 
-    fireEvent.change(screen.getByLabelText('Options'), {
+    fireEvent.change(screen.getByLabelText('配置参数'), {
       target: { value: '{bad' },
     });
     expect(screen.getByText(/Expected property name|JSON/)).toBeInTheDocument();
@@ -137,6 +137,6 @@ describe('StreamConfigEditor', () => {
       />,
     );
 
-    expect(screen.getByRole('option', { name: 'Best effort' })).toHaveValue('best_effort');
+    expect(screen.getByRole('option', { name: '尽力交付' })).toHaveValue('best_effort');
   });
 });

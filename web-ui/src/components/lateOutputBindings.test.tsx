@@ -91,8 +91,8 @@ it('keeps connected sink settings and explicitly requests rebinding both late co
   expect(lateOutputInUse(connected, at(connected.graph.nodes, 1))).toBe(true);
   const onChange = vi.fn();
   render(<StreamConfigEditor project={connected} connectors={[]} onChange={onChange} />);
-  expect(screen.getByText('Rebind sinks without an external output: left.late, right.late')).toBeInTheDocument();
-  fireEvent.change(at(screen.getAllByLabelText('Graph output'), 3), { target: { value: 'right_route.output' } });
+  expect(screen.getByText('请重新绑定没有外部输出的输出端 left.late, right.late')).toBeInTheDocument();
+  fireEvent.change(at(screen.getAllByLabelText('输出端口'), 3), { target: { value: 'right_route.output' } });
   expect(at(onChange.mock.calls)[0].sinks).toEqual(connected.sinks.map((sink, i) =>
     i === 3 ? { ...sink, binding: 'right_route.output' } : sink));
 });
@@ -107,7 +107,7 @@ it('protects a consumer with a stale qualified late binding until it is rebound'
   render(<NodeInspector node={right} arrowTypes={[]} udfs={[]} onChange={onChange}
     onSqlAliasEdit={vi.fn()} onDelete={vi.fn()} streamMode lateOutputSupported
     lateOutputInUse={lateOutputInUse(stale, right)} />);
-  expect(screen.getByLabelText('Late row policy')).toBeDisabled();
-  fireEvent.change(screen.getByLabelText('Late row policy'), { target: { value: 'drop' } });
+  expect(screen.getByLabelText('迟到数据策略')).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('迟到数据策略'), { target: { value: 'drop' } });
   expect(onChange).not.toHaveBeenCalled();
 });

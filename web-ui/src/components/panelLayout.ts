@@ -19,8 +19,8 @@ interface StorageWriter {
 export const PANEL_LAYOUT_STORAGE_KEY = 'calc-flow-studio:panel-layout:v1';
 export const PANEL_RESIZE_HANDLE_WIDTH = 6;
 export const DEFAULT_PANEL_LAYOUT: PanelLayout = {
-  toolbox: 235,
-  inspector: 335,
+  toolbox: 232,
+  inspector: 330,
   metrics: 330,
 };
 export const PANEL_LIMITS = {

@@ -4,7 +4,7 @@ import { expect, it, vi } from 'vitest';
 import { decodeRunResponse } from '../api/decoders';
 import { BatchResultsPanel } from './BatchResultsPanel';
 
-it('ranks full port counts and separates DataFusion queries by exact node ID', () => {
+it('ranks full port counts and separates DataFusion 查询 by exact node ID', () => {
   const query = { planning_ns: 12, execution_ns: 34, spill_bytes: 56, diagnostics_collected: true };
   const timing = { duration_ns: 50, input_rows: { input: 2 }, output_rows: { result: 2 } };
   const preview = decodeRunResponse({
@@ -26,20 +26,20 @@ it('ranks full port counts and separates DataFusion queries by exact node ID', (
     },
   });
   render(<BatchResultsPanel preview={preview} validation={null} busy={false} onCancel={vi.fn()} />);
-  const nodes = within(screen.getByRole('region', { name: 'Node timings' }));
-  expect(nodes.getAllByRole('button', { name: /^Locate/ }).map((button) => button.getAttribute('aria-label')))
-    .toEqual(['Locate slow', 'Locate fast']);
+  const nodes = within(screen.getByRole('region', { name: '节点耗时' }));
+  expect(nodes.getAllByRole('button', { name: /^定位/ }).map((button) => button.getAttribute('aria-label')))
+    .toEqual(['定位 slow', '定位 fast']);
   const slow = within(nodes.getByRole('article', { name: 'slow' }));
   expect(slow.getByText('input · 2')).toBeVisible();
   expect(slow.getByText('result · 2')).toBeVisible();
-  fireEvent.click(slow.getByText(/DataFusion queries/));
-  expect(slow.getByText('Query 1')).toBeVisible();
-  expect(slow.getByText('Query 3')).toBeVisible();
+  fireEvent.click(slow.getByText(/DataFusion 查询/));
+  expect(slow.getByText('查询 1')).toBeVisible();
+  expect(slow.getByText('查询 3')).toBeVisible();
   expect(slow.getAllByText('12 ns')).toHaveLength(2);
   expect(slow.getAllByText('34 ns')).toHaveLength(2);
   expect(slow.getByText('56 B')).toBeVisible();
-  expect(slow.getByText('Unavailable')).toBeVisible();
-  expect(within(nodes.getByRole('article', { name: 'Unassigned queries' })).getByText('Query 2')).toBeInTheDocument();
-  expect(within(nodes.getByRole('article', { name: 'untimed' })).getByText('Query 4')).toBeInTheDocument();
-  expect(within(nodes.getByRole('article', { name: 'fast' })).getByText(/queries unavailable/i)).toBeVisible();
+  expect(slow.getByText('不可用')).toBeVisible();
+  expect(within(nodes.getByRole('article', { name: '未归属查询' })).getByText('查询 2')).toBeInTheDocument();
+  expect(within(nodes.getByRole('article', { name: 'untimed' })).getByText('查询 4')).toBeInTheDocument();
+  expect(within(nodes.getByRole('article', { name: 'fast' })).getByText(/无法获取 DataFusion 查询/i)).toBeVisible();
 });

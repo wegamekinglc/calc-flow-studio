@@ -71,8 +71,8 @@ describe('data source editor helpers', () => {
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.message).toBe('Data source left contains invalid inline JSON');
-    expect(at(result.drafts).error).toBe('Invalid inline JSON');
+    expect(result.message).toBe('数据源 left 的内嵌 JSON 格式无效');
+    expect(at(result.drafts).error).toBe('内嵌 JSON 格式无效');
     expect(at(result.drafts, 1).error).toBeNull();
   });
 });

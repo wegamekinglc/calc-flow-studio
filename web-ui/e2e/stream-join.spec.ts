@@ -1,3 +1,4 @@
+import { manage, closeProject, monitor } from './workspace';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
 interface JobRecord {
@@ -10,10 +11,7 @@ interface JobRecord {
   created_at: string;
 }
 
-async function latestJob(
-  request: APIRequestContext,
-  projectId: string,
-): Promise<JobRecord | undefined> {
+async function latestJob(request: APIRequestContext, projectId: string): Promise<JobRecord | undefined> {
   const listed = await request.get(jobsUrl);
   const jobs = (await listed.json()) as JobRecord[];
   return jobs
@@ -57,9 +55,7 @@ const runTag = `${process.pid}`;
 function line(key: string, millis: number): string {
   const seconds = Math.floor(millis / 1000);
   const micros = (millis % 1000) * 1000;
-  const stamp = `2026-01-01T00:00:${String(seconds).padStart(2, '0')}.${String(
-    micros,
-  ).padStart(6, '0')}Z`;
+  const stamp = `2026-01-01T00:00:${String(seconds).padStart(2, '0')}.${String(micros).padStart(6, '0')}Z`;
   return `{"account_id":"${key}","event_time":"${stamp}"}`;
 }
 
@@ -146,9 +142,7 @@ function streamJoinProject(fixture: JoinFixture, leftPath: string, rightPath: st
               event_time_column: 'left__event_time',
               group_by: [],
               geometry: { kind: 'tumbling', size_micros: 10_000 },
-              aggregates: [
-                { function: 'count', column: 'left__event_time', output: 'pairs' },
-              ],
+              aggregates: [{ function: 'count', column: 'left__event_time', output: 'pairs' }],
             },
           },
           input_ports: [
@@ -263,10 +257,7 @@ test.describe('stream Join studio workflow', () => {
     }
   });
 
-  test('edits, validates, saves, and reloads the saved Join->Window graph', async ({
-    page,
-    request,
-  }) => {
+  test('edits, validates, saves, and reloads the saved Join->Window graph', async ({ page, request }) => {
     const fixture: JoinFixture = {
       id: `stream_join_edit_${runTag}`,
       maxMatchesPerBatch: 1_000_000,
@@ -276,47 +267,49 @@ test.describe('stream Join studio workflow', () => {
     await resetProject(request, fixture);
 
     await page.goto('/');
-    const project = page.getByLabel('Project', { exact: true });
+    const project = page.getByLabel('选择指标', { exact: true });
     // Selecting throws when the saved project is missing from the picker.
+    await manage(page);
     await project.selectOption(`stream_join_edit_${runTag}`);
+    await manage(page);
     await expect(project).toHaveValue(`stream_join_edit_${runTag}`);
+    await closeProject(page);
 
     const inspector = page.locator('aside.inspector');
-    const joinNode = page
-      .locator('.react-flow__node')
-      .filter({ hasText: 'match' })
-      .first();
+    const joinNode = page.locator('.react-flow__node').filter({ hasText: 'match' }).first();
     await expect(joinNode).toBeVisible({ timeout: 10_000 });
     await joinNode.click();
-    await expect(inspector.getByRole('heading', { name: 'Bounded event-time Join' })).toBeVisible();
-    await expect(inspector.getByLabel('Left keys')).toHaveValue('account_id');
-    await expect(inspector.getByLabel('Right event-time column')).toHaveValue('event_time');
+    await expect(inspector.getByRole('heading', { name: '限定事件时间范围的关联' })).toBeVisible();
+    await expect(inspector.getByLabel('左侧关联键')).toHaveValue('account_id');
+    await expect(inspector.getByLabel('右侧事件时间列')).toHaveValue('event_time');
 
     // Creation coverage: the toolbox stream Join button adds a fresh node the
     // inspector can edit, and deleting it restores the saved graph.
-    await page.getByRole('button', { name: /Stream Join/i }).scrollIntoViewIfNeeded();
-    await page.getByRole('button', { name: /Stream Join/i }).click();
-    await expect(inspector.getByLabel('Left keys')).toHaveValue('');
-    await inspector.getByLabel('Left keys').fill('account_id');
-    await expect(inspector.getByLabel('Left keys')).toHaveValue('account_id');
-    await page.getByRole('button', { name: 'Delete node' }).click();
-    await expect(page.locator('.react-flow__node')).toHaveCount(2);
+    await page.getByRole('button', { name: /时序关联/i }).scrollIntoViewIfNeeded();
+    await page.getByRole('button', { name: /时序关联/i }).click();
+    await expect(inspector.getByLabel('左侧关联键')).toHaveValue('');
+    await inspector.getByLabel('左侧关联键').fill('account_id');
+    await expect(inspector.getByLabel('左侧关联键')).toHaveValue('account_id');
+    await page.getByRole('button', { name: '删除节点' }).click();
+    await expect(
+      page.locator('.react-flow__node:has(.calculation-node:not(.stream):not(.result))'),
+    ).toHaveCount(2);
 
-    await page.getByRole('button', { name: 'Validate' }).click();
-    await expect(page.getByText('Graph is valid')).toBeVisible();
+    await page.getByRole('button', { name: '校验', exact: true }).click();
+    await expect(page.getByText('计算图编译通过')).toBeVisible();
 
     // Pointing the event-time column at a missing field is rejected by the
     // strict raw document contract before any typed normalization.
     await expect(joinNode).toBeVisible({ timeout: 10_000 });
     await joinNode.click();
-    await inspector.getByLabel('Left event-time column').fill('missing_at');
-    await page.getByRole('button', { name: 'Validate' }).click();
+    await inspector.getByLabel('左侧事件时间列').fill('missing_at');
+    await page.getByRole('button', { name: '校验', exact: true }).click();
     await expect(page.getByRole('status')).toContainText('stored document is invalid');
     await expect(page.getByRole('status')).toContainText('left_event_time');
 
-    await inspector.getByLabel('Left event-time column').fill('event_time');
-    await page.getByRole('button', { name: 'Save' }).click();
-    await expect(page.getByRole('status')).toHaveText('Project saved');
+    await inspector.getByLabel('左侧事件时间列').fill('event_time');
+    await page.getByRole('button', { name: '保存' }).click();
+    await expect(page.getByRole('status')).toHaveText('指标已保存');
 
     const saved = await request.get(`${projectsUrl}/${fixture.id}`);
     expect(saved.ok()).toBeTruthy();
@@ -331,26 +324,23 @@ test.describe('stream Join studio workflow', () => {
         target_port: 'input',
       },
     ]);
-    expect(document.sources.map((source: { binding: string }) => source.binding)).toEqual([
-      'left',
-      'right',
-    ]);
+    expect(document.sources.map((source: { binding: string }) => source.binding)).toEqual(['left', 'right']);
 
     await page.reload();
+    await manage(page);
     await project.selectOption(`stream_join_edit_${runTag}`);
+    await manage(page);
     await expect(project).toHaveValue(`stream_join_edit_${runTag}`);
+    await closeProject(page);
     await expect(joinNode).toBeVisible({ timeout: 10_000 });
     await joinNode.click();
-    await expect(inspector.getByLabel('Right keys')).toHaveValue('account_id');
-    await expect(inspector.getByLabel('before micros')).toHaveValue('0');
+    await expect(inspector.getByLabel('右侧关联键')).toHaveValue('account_id');
+    await expect(inspector.getByLabel('向前范围（微秒）')).toHaveValue('0');
 
     await deleteWithLaunchToken(request, `${projectsUrl}/${fixture.id}`);
   });
 
-  test('runs the Join->Window job and observes join metrics and sink output', async ({
-    page,
-    request,
-  }) => {
+  test('runs the Join->Window job and observes join metrics and sink output', async ({ page, request }) => {
     const fixture: JoinFixture = {
       id: `stream_join_run_${runTag}`,
       maxMatchesPerBatch: 1_000_000,
@@ -360,23 +350,26 @@ test.describe('stream Join studio workflow', () => {
     await resetProject(request, fixture);
 
     await page.goto('/');
-    await expect(page.getByText('Build the flow')).toBeVisible();
-    const project = page.getByLabel('Project', { exact: true });
+    await expect(page.getByRole('button', { name: '运行配置' })).toBeVisible();
+    const project = page.getByLabel('选择指标', { exact: true });
+    await manage(page);
     await project.selectOption(fixture.id);
 
-    const start = page.getByRole('button', { name: /Start job/ });
+    const start = page.getByRole('button', { name: '启动任务' });
     await expect(start).toBeEnabled();
     await start.click();
-    const metrics = page.getByRole('region', { name: 'Continuous job metrics' });
+    await expect(page.locator('.open-output:enabled').first()).toBeVisible();
+    await monitor(page);
+    const metrics = page.getByRole('region', { name: '流处理任务指标' });
     await expect(metrics).toBeVisible({ timeout: 20_000 });
-    await expect(metrics.getByText('completed', { exact: true })).toBeVisible({
+    await expect(metrics.getByText('已完成', { exact: true })).toBeVisible({
       timeout: 20_000,
     });
 
     const samples = page.getByRole('article', { name: 'Join · match' });
-    await expect(samples.getByRole('table', { name: 'Left' })).toBeVisible();
-    await expect(samples.getByRole('table', { name: 'Right' })).toBeVisible();
-    await expect(samples.getByText('Retained rows')).toHaveCount(2);
+    await expect(samples.getByRole('table', { name: '左侧' })).toBeVisible();
+    await expect(samples.getByRole('table', { name: '右侧' })).toBeVisible();
+    await expect(samples.getByText('保留行')).toHaveCount(2);
 
     // Join metrics reach the job document through the real worker; the
     // started run is the newest one for the project.
@@ -413,21 +406,35 @@ test.describe('stream Join studio workflow', () => {
     await deleteWithLaunchToken(request, `${projectsUrl}/${fixture.id}`);
   });
 
-  test('marks disconnected samples stale, keeps them at completion and clears them on restart', async ({ page, request }) => {
+  test('marks disconnected samples stale, keeps them at completion and clears them on restart', async ({
+    page,
+    request,
+  }) => {
     const projectId = `stream_join_poll_${runTag}`;
     await resetProject(request, {
-      id: projectId, maxMatchesPerBatch: 1000, rowsPerSide: 1, checkpointIntervalMs: 60_000,
+      id: projectId,
+      maxMatchesPerBatch: 1000,
+      rowsPerSide: 1,
+      checkpointIntervalMs: 60_000,
     });
     const job = {
-      id: 'first', project_id: projectId, status: 'running',
-      created_at: '2026-01-01T00:00:00Z', started_at: '2026-01-01T00:00:01Z',
-      finished_at: null, error: null, error_code: null, reason_code: null,
+      id: 'first',
+      project_id: projectId,
+      status: 'running',
+      created_at: '2026-01-01T00:00:00Z',
+      started_at: '2026-01-01T00:00:01Z',
+      finished_at: null,
+      error: null,
+      error_code: null,
+      reason_code: null,
     };
     const completed = { ...job, status: 'completed', finished_at: '2026-01-01T00:00:07Z' };
     let finish = false;
-    await page.route('**/api/v3/jobs', (route) => route.fulfill({
-      json: route.request().method() === 'GET' ? [] : finish ? { ...completed, id: 'second' } : job,
-    }));
+    await page.route('**/api/v3/jobs', (route) =>
+      route.fulfill({
+        json: route.request().method() === 'GET' ? [] : finish ? { ...completed, id: 'second' } : job,
+      }),
+    );
     await page.route('**/api/v3/jobs/*/outputs', (route) => route.fulfill({ json: { outputs: {} } }));
     await page.route('**/api/v3/jobs/first', (route) => route.fulfill({ json: finish ? completed : job }));
     let streams = 0;
@@ -435,35 +442,59 @@ test.describe('stream Join studio workflow', () => {
       // The browser reconnects after EOF. HTTP 204 closes the EventSource permanently.
       if (++streams > 1) return route.fulfill({ status: 204 });
       const side = {
-        retained_rows: 1, retained_bytes: 0, evicted_rows: 0, late_rows: 0,
-        late_affected_batches: 0, max_lateness_micros: null, null_event_time_rows: 0,
-        null_key_rows: 0, watermark_micros: '9007199254740993', idle: false, ended: false,
+        retained_rows: 1,
+        retained_bytes: 0,
+        evicted_rows: 0,
+        late_rows: 0,
+        late_affected_batches: 0,
+        max_lateness_micros: null,
+        null_event_time_rows: 0,
+        null_key_rows: 0,
+        watermark_micros: '9007199254740993',
+        idle: false,
+        ended: false,
       };
       const events = [2, 3].map((sequence) => ({
-        type: 'progress', sequence, timestamp: `2026-01-01T00:00:0${sequence}Z`, message: 'running',
-        stream_joins: [{
-          node_id: 'match', left: { ...side, retained_rows: sequence }, right: side,
-          emitted_match_rows: 1, state_limit_failures: 0, match_limit_failures: 0,
-        }],
+        type: 'progress',
+        sequence,
+        timestamp: `2026-01-01T00:00:0${sequence}Z`,
+        message: 'running',
+        stream_joins: [
+          {
+            node_id: 'match',
+            left: { ...side, retained_rows: sequence },
+            right: side,
+            emitted_match_rows: 1,
+            state_limit_failures: 0,
+            match_limit_failures: 0,
+          },
+        ],
       }));
       return route.fulfill({
         contentType: 'text/event-stream',
-        body: 'retry: 50\n\n' + events.map((event) => `event: progress\ndata: ${JSON.stringify(event)}\n\n`).join(''),
+        body:
+          'retry: 50\n\n' +
+          events.map((event) => `event: progress\ndata: ${JSON.stringify(event)}\n\n`).join(''),
       });
     });
     await page.goto('/');
-    await page.getByLabel('Project', { exact: true }).selectOption(projectId);
-    const start = page.getByRole('button', { name: 'Start job', exact: true });
+    await manage(page);
+    await page.getByLabel('选择指标', { exact: true }).selectOption(projectId);
+    const start = page.getByRole('button', { name: '启动任务', exact: true });
     await start.click();
-    const comparison = page.getByRole('region', { name: 'Join progress' });
-    await expect(comparison.getByText(/Samples stale/)).toBeVisible();
+    await expect(page.locator('.open-output:enabled').first()).toBeVisible();
+    await monitor(page);
+    const comparison = page.getByRole('region', { name: '关联进度' });
+    await expect(comparison.getByText(/样本已过期/)).toBeVisible();
     await expect(comparison.getByText('+1', { exact: true })).toBeVisible();
     await expect(comparison.getByText('9007199254740993')).toHaveCount(4);
     finish = true;
     await expect(start).toBeEnabled();
     await expect(comparison.getByText('+1', { exact: true })).toBeVisible();
     await start.click();
-    await expect(page.getByRole('region', { name: 'Continuous job metrics' })).toContainText('second');
+    await expect(page.locator('.open-output:enabled').first()).toBeVisible();
+    await monitor(page);
+    await expect(page.getByRole('region', { name: '流处理任务指标' })).toContainText('second');
     await expect(comparison).toHaveCount(0);
   });
 
@@ -477,14 +508,17 @@ test.describe('stream Join studio workflow', () => {
     await resetProject(request, fixture);
 
     await page.goto('/');
-    await expect(page.getByText('Build the flow')).toBeVisible();
-    const picker = page.getByLabel('Project', { exact: true });
+    await expect(page.getByRole('button', { name: '运行配置' })).toBeVisible();
+    const picker = page.getByLabel('选择指标', { exact: true });
+    await manage(page);
     await picker.selectOption(fixture.id);
-    const start = page.getByRole('button', { name: /Start job/ });
+    const start = page.getByRole('button', { name: '启动任务' });
     await start.click();
-    const metrics = page.getByRole('region', { name: 'Continuous job metrics' });
+    await expect(page.locator('.open-output:enabled').first()).toBeVisible();
+    await monitor(page);
+    const metrics = page.getByRole('region', { name: '流处理任务指标' });
     await expect(metrics).toBeVisible({ timeout: 20_000 });
-    await expect(metrics.getByText('failed', { exact: true })).toBeVisible({
+    await expect(metrics.getByText('运行失败', { exact: true })).toBeVisible({
       timeout: 20_000,
     });
 
@@ -497,6 +531,4 @@ test.describe('stream Join studio workflow', () => {
 
     await deleteWithLaunchToken(request, `${projectsUrl}/${fixture.id}`);
   });
-
-
 });

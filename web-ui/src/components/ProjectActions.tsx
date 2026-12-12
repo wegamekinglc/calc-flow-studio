@@ -59,7 +59,7 @@ export function ProjectActions({
         disabled={busy}
         onClick={onNew}
       >
-        New
+        新建指标
       </button>
       <button
         className="ghost-button topbar-control load-example-button"
@@ -68,34 +68,34 @@ export function ProjectActions({
         disabled={busy || !examplesReady}
         onClick={openExamples}
       >
-        Load example
+        加载示例
       </button>
       <dialog ref={examples} className="example-dialog" aria-labelledby={examplesTitle}>
-        <h2 id={examplesTitle}>Load example</h2>
+        <h2 id={examplesTitle}>加载示例</h2>
         <div className="example-options">
           <button className="ghost-button" type="button" onClick={() => loadExample('batch')}>
-            Strategy market value · SQL (batch)
+            策略市值 · 批处理
           </button>
           <button className="ghost-button" type="button" onClick={() => loadExample('stream')}>
-            Strategy market value · Streaming
+            策略市值 · 流处理
           </button>
           <button className="ghost-button" type="button" onClick={() => {
             closeExamples();
             setMarketComparisonOpen(true);
           }}>
-            Compare Batch and Stream
+            对比批处理与流处理
           </button>
         </div>
-        <button className="text-button" type="button" onClick={closeExamples}>Cancel</button>
+        <button className="text-button" type="button" onClick={closeExamples}>取消</button>
       </dialog>
       {marketComparisonOpen && (
         <MarketValueComparisonDialog onClose={() => setMarketComparisonOpen(false)} />
       )}
       <label className="ghost-button file-button topbar-control">
-        Import
+        导入
         <input
           key={importKey}
-          aria-label="Import project"
+          aria-label="导入项目"
           type="file"
           accept=".json,.yaml,.yml,application/json,application/yaml"
           disabled={busy}
@@ -109,9 +109,9 @@ export function ProjectActions({
       </label>
       {compareProjectId && (
         <label className="ghost-button file-button topbar-control">
-          Compare project file
+          对比项目文件
           <input
-            aria-label="Compare project file"
+            aria-label="对比项目文件"
             type="file"
             accept=".json,.yaml,.yml,application/json,application/yaml"
             disabled={busy}
@@ -136,7 +136,7 @@ export function ProjectActions({
         disabled={busy || !persisted}
         onClick={() => onExport('json')}
       >
-        Export JSON
+        导出 JSON
       </button>
       <button
         className="ghost-button topbar-control"
@@ -144,7 +144,7 @@ export function ProjectActions({
         disabled={busy || !persisted}
         onClick={() => onExport('yaml')}
       >
-        Export YAML
+        导出 YAML
       </button>
       <button
         className="text-button topbar-control"
@@ -152,7 +152,7 @@ export function ProjectActions({
         disabled={busy || !persisted}
         onClick={onDelete}
       >
-        Delete
+        删除指标
       </button>
     </div>
   );

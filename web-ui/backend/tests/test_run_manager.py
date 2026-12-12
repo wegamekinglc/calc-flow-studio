@@ -21,6 +21,7 @@ from calc_flow import (
 )
 
 import calc_flow_studio.run_manager as run_manager_module
+from calc_flow_studio.lab_models import capture_plan
 from calc_flow_studio.models import (
     InputPayload,
     RunOptions,
@@ -747,6 +748,7 @@ def test_capability_probe_does_not_block_runs_and_revalidates_revision(
     manager = RunManager(runtime=runtime, use_processes=False)
     run_id = "pending-during-capability-probe"
     manager._runs[run_id] = _RunHandle(
+        plan=capture_plan(_project().root),
         id=run_id,
         project_id="demo",
         status=RunStatus.PENDING,
@@ -2029,6 +2031,7 @@ def test_direct_worker_message_rejects_coercible_result_scalars(
     run_id = f"malformed-{field}"
     now = datetime.now(UTC)
     manager._runs[run_id] = _RunHandle(
+        plan=capture_plan(_project().root),
         id=run_id,
         project_id="demo",
         status=RunStatus.RUNNING,

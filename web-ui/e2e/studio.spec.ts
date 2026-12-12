@@ -1,16 +1,6 @@
-import {
-  expect,
-  test,
-  type APIRequestContext,
-  type Locator,
-  type Page,
-} from '@playwright/test';
-import {
-  mkdir,
-  readdir,
-  rm,
-  writeFile,
-} from 'node:fs/promises';
+import { manage, closeProject, configure, finish, monitor } from './workspace';
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 import { deleteWithLaunchToken, postWithLaunchToken } from './session';
@@ -75,7 +65,8 @@ const twoSourceProject = {
         id: 'join_result',
         operator: {
           kind: 'sql',
-          query: 'SELECT l.id, l.left_value, r.right_value, l.left_value + r.right_value AS total FROM left l JOIN right r ON l.id = r.id ORDER BY l.id',
+          query:
+            'SELECT l.id, l.left_value, r.right_value, l.left_value + r.right_value AS total FROM left l JOIN right r ON l.id = r.id ORDER BY l.id',
           aliases: ['left', 'right'],
           udfs: [],
         },
@@ -105,13 +96,19 @@ const twoSourceProject = {
       id: 'left',
       input: 'left_source',
       format: 'inline_json',
-      data: [{ id: 1, value: 3 }, { id: 2, value: 5 }],
+      data: [
+        { id: 1, value: 3 },
+        { id: 2, value: 5 },
+      ],
     },
     {
       id: 'right',
       input: 'right_source',
       format: 'inline_json',
-      data: [{ id: 1, adjustment: 10 }, { id: 2, adjustment: 20 }],
+      data: [
+        { id: 1, adjustment: 10 },
+        { id: 2, adjustment: 20 },
+      ],
     },
   ],
   sources: [],
@@ -130,34 +127,40 @@ const streamProject = {
   },
   graph: {
     name: 'continuous-job-e2e',
-    nodes: [{
-      id: 'calculate',
-      operator: {
-        kind: 'expression',
-        expression: 'result = value + 1',
+    nodes: [
+      {
+        id: 'calculate',
+        operator: {
+          kind: 'expression',
+          expression: 'result = value + 1',
+        },
       },
-    }],
+    ],
   },
-  sources: [{
-    binding: 'input',
-    connector: {
-      provider: 'calc-flow-connectors',
-      name: 'file',
-      version: '2.0.0',
+  sources: [
+    {
+      binding: 'input',
+      connector: {
+        provider: 'calc-flow-connectors',
+        name: 'file',
+        version: '2.0.0',
+      },
+      options: { path: streamSourcePath, format: 'json' },
+      watermark: { policy: 'disabled' },
     },
-    options: { path: streamSourcePath, format: 'json' },
-    watermark: { policy: 'disabled' },
-  }],
-  sinks: [{
-    binding: 'output',
-    connector: {
-      provider: 'calc-flow-connectors',
-      name: 'file',
-      version: '2.0.0',
+  ],
+  sinks: [
+    {
+      binding: 'output',
+      connector: {
+        provider: 'calc-flow-connectors',
+        name: 'file',
+        version: '2.0.0',
+      },
+      options: { path: streamSinkPath, output: 'results' },
+      delivery: 'at_least_once',
     },
-    options: { path: streamSinkPath, output: 'results' },
-    delivery: 'at_least_once',
-  }],
+  ],
   state: { root: resolve(streamFixtureDirectory, 'state'), retention: 3 },
 };
 
@@ -197,29 +200,29 @@ interface ElementBox {
 }
 
 const toolbarControls = (page: Page): MeasuredControl[] => [
-  { label: 'New', locator: page.getByRole('button', { name: 'New', exact: true }) },
-  { label: 'Import', locator: page.getByLabel('Import project').locator('..') },
+  { label: '新建指标', locator: page.getByRole('button', { name: '新建指标', exact: true }) },
+  { label: '导入', locator: page.getByLabel('导入项目').locator('..') },
   {
-    label: 'Export JSON',
-    locator: page.getByRole('button', { name: 'Export JSON', exact: true }),
+    label: '导出 JSON',
+    locator: page.getByRole('button', { name: '导出 JSON', exact: true }),
   },
   {
-    label: 'Export YAML',
-    locator: page.getByRole('button', { name: 'Export YAML', exact: true }),
+    label: '导出 YAML',
+    locator: page.getByRole('button', { name: '导出 YAML', exact: true }),
   },
   {
-    label: 'Delete',
-    locator: page.getByRole('button', { name: 'Delete', exact: true }),
+    label: '删除指标',
+    locator: page.getByRole('button', { name: '删除指标', exact: true }),
   },
-  { label: 'Save', locator: page.getByRole('button', { name: 'Save', exact: true }) },
+  { label: '保存', locator: page.getByRole('button', { name: '保存', exact: true }) },
   {
-    label: 'Validate',
-    locator: page.getByRole('button', { name: 'Validate', exact: true }),
+    label: '校验',
+    locator: page.getByRole('button', { name: '校验', exact: true }),
   },
-  { label: 'Preview draft', locator: page.getByRole('button', { name: 'Preview draft' }) },
+  { label: '预览草稿', locator: page.getByRole('button', { name: '预览草稿' }) },
   {
-    label: 'Run batch',
-    locator: page.getByRole('button', { name: 'Run batch', exact: true }),
+    label: '运行批处理',
+    locator: page.getByRole('button', { name: '运行批处理', exact: true }),
   },
 ];
 
@@ -232,16 +235,21 @@ async function measuredBox(locator: Locator, label: string): Promise<ElementBox>
 
 const boxesOverlap = (left: ElementBox, right: ElementBox): boolean => {
   const epsilon = 0.5;
-  return left.x < right.x + right.width - epsilon
-    && left.x + left.width > right.x + epsilon
-    && left.y < right.y + right.height - epsilon
-    && left.y + left.height > right.y + epsilon;
+  return (
+    left.x < right.x + right.width - epsilon &&
+    left.x + left.width > right.x + epsilon &&
+    left.y < right.y + right.height - epsilon &&
+    left.y + left.height > right.y + epsilon
+  );
 };
 
-async function expectToolbarInsideViewport(page: Page): Promise<void> {
+async function expectToolbarInsideViewport(page: Page, projectDialog = false): Promise<void> {
   const viewport = page.viewportSize();
   expect(viewport).not.toBeNull();
-  const controls = toolbarControls(page);
+  const controls = toolbarControls(page).filter(
+    ({ label }) =>
+      projectDialog === ['新建指标', '导入', '导出 JSON', '导出 YAML', '删除指标'].includes(label),
+  );
   const boxes = await Promise.all(
     controls.map(async ({ label, locator }) => ({
       label,
@@ -252,85 +260,76 @@ async function expectToolbarInsideViewport(page: Page): Promise<void> {
   for (const { label, box } of boxes) {
     expect(box.x, `${label} left edge`).toBeGreaterThanOrEqual(0);
     expect(box.y, `${label} top edge`).toBeGreaterThanOrEqual(0);
-    expect(box.x + box.width, `${label} right edge`)
-      .toBeLessThanOrEqual(viewport!.width);
-    expect(box.y + box.height, `${label} bottom edge`)
-      .toBeLessThanOrEqual(viewport!.height);
-    expect(box.height, `${label} explicit height`).toBeCloseTo(36, 0);
+    expect(box.x + box.width, `${label} right edge`).toBeLessThanOrEqual(viewport!.width);
+    expect(box.y + box.height, `${label} bottom edge`).toBeLessThanOrEqual(viewport!.height);
+    expect(box.height, `${label} control height`).toBeGreaterThanOrEqual(30);
   }
 
   for (let leftIndex = 0; leftIndex < boxes.length; leftIndex += 1) {
     for (let rightIndex = leftIndex + 1; rightIndex < boxes.length; rightIndex += 1) {
       const left = boxes[leftIndex];
       const right = boxes[rightIndex];
-      expect(
-        boxesOverlap(left.box, right.box),
-        `${left.label} must not overlap ${right.label}`,
-      ).toBe(false);
+      expect(boxesOverlap(left.box, right.box), `${left.label} must not overlap ${right.label}`).toBe(false);
       const sameRow = Math.abs(left.box.y - right.box.y) < 1;
       if (sameRow) {
-        expect(
-          left.box.y + left.box.height,
-          `${left.label} and ${right.label} row bottom`,
-        ).toBeCloseTo(right.box.y + right.box.height, 0);
+        expect(left.box.y + left.box.height, `${left.label} and ${right.label} row bottom`).toBeCloseTo(
+          right.box.y + right.box.height,
+          0,
+        );
       }
     }
   }
 }
 
-async function expectDialogInsideViewport(
-  page: Page,
-  includeError: boolean,
-): Promise<void> {
+async function expectDialogInsideViewport(page: Page, includeError: boolean): Promise<void> {
   const viewport = page.viewportSize();
   expect(viewport).not.toBeNull();
-  const dialog = page.getByRole('dialog');
+  const dialog = page.getByRole('dialog', { name: '编辑数据源 sample' });
   const measured = [
     { label: 'dialog', locator: dialog },
     { label: 'dialog heading', locator: dialog.getByRole('heading') },
     {
       label: 'dialog editor',
-      locator: dialog.getByRole('textbox', { name: /Data source data/ }),
+      locator: dialog.getByRole('textbox', { name: /数据源内容/ }),
     },
     { label: 'dialog actions', locator: dialog.locator('.data-source-dialog-actions') },
-    { label: 'Cancel', locator: dialog.getByRole('button', { name: 'Cancel' }) },
-    { label: 'Confirm', locator: dialog.getByRole('button', { name: 'Confirm' }) },
+    { label: '取消', locator: dialog.getByRole('button', { name: '取消' }) },
+    { label: '确认', locator: dialog.getByRole('button', { name: '确认' }) },
   ];
   if (includeError) {
     measured.push({
       label: 'validation error',
-      locator: dialog.getByText('Invalid inline JSON'),
+      locator: dialog.getByText('内嵌 JSON 格式无效'),
     });
   }
   for (const { label, locator } of measured) {
     const box = await measuredBox(locator, label);
     expect(box.x, `${label} left edge`).toBeGreaterThanOrEqual(0);
     expect(box.y, `${label} top edge`).toBeGreaterThanOrEqual(0);
-    expect(box.x + box.width, `${label} right edge`)
-      .toBeLessThanOrEqual(viewport!.width);
-    expect(box.y + box.height, `${label} bottom edge`)
-      .toBeLessThanOrEqual(viewport!.height);
+    expect(box.x + box.width, `${label} right edge`).toBeLessThanOrEqual(viewport!.width);
+    expect(box.y + box.height, `${label} bottom edge`).toBeLessThanOrEqual(viewport!.height);
   }
   const dimensions = await dialog.evaluate((element) => ({
     scrollWidth: element.scrollWidth,
     clientWidth: element.clientWidth,
   }));
   expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.clientWidth);
-  const editorBox = await measuredBox(
-    dialog.getByRole('textbox', { name: /Data source data/ }),
-    'dialog editor',
-  );
+  const editorBox = await measuredBox(dialog.getByRole('textbox', { name: /数据源内容/ }), 'dialog editor');
   expect(editorBox.height).toBeGreaterThanOrEqual(180);
 }
 
 async function expectFocusContained(page: Page): Promise<void> {
-  await expect.poll(() => page.evaluate(() => {
-    const dialog = document.querySelector('dialog[open]');
-    return Boolean(dialog?.contains(document.activeElement));
-  })).toBe(true);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const dialog = document.querySelector('.data-source-dialog[open]');
+        return Boolean(dialog?.contains(document.activeElement));
+      }),
+    )
+    .toBe(true);
 }
 
-test.describe('Data Source dialog and toolbar layout', () => {
+test.describe('Data source dialog and toolbar layout', () => {
   for (const viewport of [
     { width: 1440, height: 900 },
     { width: 390, height: 844 },
@@ -340,24 +339,29 @@ test.describe('Data Source dialog and toolbar layout', () => {
     }) => {
       await page.setViewportSize(viewport);
       await page.goto('/');
-      await expect(page.getByText('Build the flow')).toBeVisible();
+      await expect(page.getByRole('button', { name: '运行配置' })).toBeVisible();
       // Another spec may create and select a persisted project through the
       // shared E2E backend. Establish this layout test's blank-project state
       // explicitly so file-level workers cannot race its precondition.
-      await page.getByRole('button', { name: 'New', exact: true }).click();
-      await expect(page.getByLabel('Project', { exact: true })).toHaveValue('');
+      await manage(page);
+      await page.getByRole('button', { name: '新建指标', exact: true }).click();
+      await manage(page);
+      await expect(page.getByLabel('选择指标', { exact: true })).toHaveValue('');
+      await expectToolbarInsideViewport(page, true);
+      await closeProject(page);
       await expectToolbarInsideViewport(page);
 
-      const opener = page.getByRole('button', { name: 'Edit data source sample' });
-      const preview = page.getByLabel('Data 1 preview');
+      await configure(page);
+      const opener = page.getByRole('button', { name: '编辑数据源 sample' });
+      const preview = page.getByLabel('数据 1 预览');
       await opener.scrollIntoViewIfNeeded();
       const committedBefore = await preview.textContent();
 
       await opener.focus();
       await opener.click();
-      const dialog = page.getByRole('dialog', { name: 'Edit data source sample' });
+      const dialog = page.getByRole('dialog', { name: '编辑数据源 sample' });
       const editor = dialog.getByRole('textbox', {
-        name: 'Data source data for sample',
+        name: '数据源内容 sample',
       });
       await expect(editor).toBeFocused();
       await expectDialogInsideViewport(page, false);
@@ -371,10 +375,7 @@ test.describe('Data Source dialog and toolbar layout', () => {
         await expectFocusContained(page);
       }
 
-      const discard = async (
-        text: string,
-        close: () => Promise<void>,
-      ): Promise<void> => {
+      const discard = async (text: string, close: () => Promise<void>): Promise<void> => {
         await editor.fill(text);
         await close();
         await expect(dialog).toBeHidden();
@@ -386,12 +387,12 @@ test.describe('Data Source dialog and toolbar layout', () => {
 
       await opener.click();
       await discard('cancel draft', async () => {
-        await dialog.getByRole('button', { name: 'Cancel' }).click();
+        await dialog.getByRole('button', { name: '取消' }).click();
       });
 
       await opener.click();
       await discard('close draft', async () => {
-        await dialog.getByRole('button', { name: 'Close data source editor' }).click();
+        await dialog.getByRole('button', { name: '关闭数据源编辑器' }).click();
       });
 
       await opener.click();
@@ -404,51 +405,63 @@ test.describe('Data Source dialog and toolbar layout', () => {
       const validText = '[{"a":9,"b":1}]';
       await opener.click();
       await editor.fill(validText);
-      await dialog.getByRole('button', { name: 'Confirm' }).click();
+      await dialog.getByRole('button', { name: '确认' }).click();
       await expect(dialog).toBeHidden();
       await expect(preview).toContainText(validText);
       await expect(opener).toBeFocused();
 
       await opener.click();
       await editor.fill('[{');
-      await dialog.getByRole('button', { name: 'Confirm' }).click();
+      await dialog.getByRole('button', { name: '确认' }).click();
       await expect(dialog).toBeVisible();
       await expect(editor).toHaveValue('[{');
       await expect(editor).toHaveAttribute('aria-invalid', 'true');
-      await expect(editor).toHaveAccessibleDescription('Invalid inline JSON');
+      await expect(editor).toHaveAccessibleDescription('内嵌 JSON 格式无效');
       await expect(preview).toContainText(validText);
       await expectDialogInsideViewport(page, true);
-      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await dialog.getByRole('button', { name: '取消' }).click();
       await expect(opener).toBeFocused();
     });
   }
 });
 
-test('previews a new draft and a changed formula without writing either to the project store', async ({ page, request }) => {
+test('previews a new draft and a changed formula without writing either to the project store', async ({
+  page,
+  request,
+}) => {
   const original = await (await request.get(projectsUrl)).json();
   await page.goto('/');
-  const project = page.getByLabel('Project', { exact: true });
-  const preview = page.getByRole('button', { name: 'Preview draft' });
-  const fresh = page.getByRole('button', { name: 'New', exact: true });
-  const expression = page.getByLabel('DataFusion expression');
-  const totals = page.getByRole('region', { name: 'Batch output output' }).locator('tbody tr td:last-child');
-  await expect(page.getByRole('tab', { name: 'SQL' })).toBeEnabled();
+  const project = page.getByLabel('选择指标', { exact: true });
+  const preview = page.getByRole('button', { name: '预览草稿' });
+  const fresh = page.getByRole('button', { name: '新建指标', exact: true });
+  const expression = page.getByLabel('计算表达式');
+  const totals = page.getByRole('region', { name: '批处理输出 output' }).locator('tbody tr td:last-child');
+  await expect(page.getByRole('tab', { name: '计算图 · SQL' })).toBeEnabled();
+  await manage(page);
   await fresh.click();
   await preview.click();
   await expect(totals).toHaveText(['3', '7'], { timeout: 15_000 });
+  await manage(page);
   await expect(project).toHaveValue('');
+  await closeProject(page);
   expect(await (await request.get(projectsUrl)).json()).toEqual(original);
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await manage(page);
   await expect(project).toHaveValue(/^project_/);
   const id = await project.inputValue();
+  await closeProject(page);
   try {
     await expression.fill('total = a * b');
     await preview.click();
     await expect(totals).toHaveText(['2', '12'], { timeout: 15_000 });
+    await manage(page);
     await fresh.click();
+    await manage(page);
     await project.selectOption(id);
     await expect(expression).toHaveValue('total = a + b');
-    await page.getByRole('button', { name: 'Run batch', exact: true }).click();
+    await page.getByRole('button', { name: '运行批处理', exact: true }).click();
+    await expect(page.locator('.open-output:enabled').first()).toBeVisible();
+    await monitor(page);
     await expect(totals).toHaveText(['3', '7'], { timeout: 15_000 });
   } finally {
     await deleteWithLaunchToken(request, `${projectsUrl}/${id}`);
@@ -457,18 +470,23 @@ test('previews a new draft and a changed formula without writing either to the p
 
 test('orders node timings and locates nodes only on the matching canvas', async ({ page, request }) => {
   const data = {
-    ...twoSourceProject, id: 'timings_e2e',
-    runtime: { ...twoSourceProject.runtime, options: { ...twoSourceProject.runtime.options, output_rows: 1 } },
+    ...twoSourceProject,
+    id: 'timings_e2e',
+    runtime: {
+      ...twoSourceProject.runtime,
+      options: { ...twoSourceProject.runtime.options, output_rows: 1 },
+    },
   };
   const created = await postWithLaunchToken(request, projectsUrl, { data });
   expect(created.status()).toBe(201);
   try {
     await page.goto('/');
-    await page.getByLabel('Project', { exact: true }).selectOption(data.id);
+    await manage(page);
+    await page.getByLabel('选择指标', { exact: true }).selectOption(data.id);
     const submitted = page.waitForResponse((response) => response.url().endsWith('/previews'));
-    await page.getByRole('button', { name: 'Preview draft' }).click();
+    await page.getByRole('button', { name: '预览草稿' }).click();
     const { id } = await (await submitted).json();
-    const panel = page.getByRole('region', { name: 'Node timings' });
+    const panel = page.getByRole('region', { name: '节点耗时' });
     await expect(panel).toBeVisible({ timeout: 15_000 });
     const result = await (await request.get(`http://127.0.0.1:8765/api/v3/previews/${id}`)).json();
     const timings: Record<string, { duration_ns: number }> = result.result.node_timings;
@@ -478,12 +496,12 @@ test('orders node timings and locates nodes only on the matching canvas', async 
     await expect(page.locator('.output-card tbody tr')).toHaveCount(1);
     const join = panel.getByRole('article', { name: 'join_result' });
     await expect(join.getByText('left · 2')).toBeVisible();
-    const locate = join.getByRole('button', { name: 'Locate join_result' });
+    const locate = join.getByRole('button', { name: '定位 join_result' });
     await locate.click();
-    await expect(page.getByLabel('Node ID', { exact: true })).toHaveValue('join_result');
+    await expect(page.getByLabel('节点名称', { exact: true })).toHaveValue('join_result');
     await expect(page.locator('.react-flow__node.selected')).toContainText('join_result');
     await page.getByRole('textbox', { name: 'DataFusion SQL', exact: true }).fill('SELECT * FROM left');
-    await expect(page.getByText('From an earlier draft')).toBeVisible();
+    await expect(page.getByText('来自先前草稿')).toBeVisible();
     await expect(locate).toBeDisabled();
   } finally {
     await deleteWithLaunchToken(request, `${projectsUrl}/${data.id}`);
@@ -492,16 +510,20 @@ test('orders node timings and locates nodes only on the matching canvas', async 
 
 test('runs the default batch example and shows its calculated rows', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New', exact: true }).click();
-  const run = page.getByRole('button', { name: 'Run batch', exact: true });
+  await manage(page);
+  await page.getByRole('button', { name: '新建指标', exact: true }).click();
+  const run = page.getByRole('button', { name: '运行批处理', exact: true });
   await expect(run).toBeEnabled();
   await run.click();
-  const output = page.getByRole('region', { name: 'Batch output output' });
+  await expect(page.locator('.open-output:enabled').first()).toBeVisible();
+  await monitor(page);
+  const output = page.getByRole('region', { name: '批处理输出 output' });
   await expect(output).toBeVisible({ timeout: 15_000 });
   await expect(output.locator('tbody tr').nth(0).locator('td').last()).toHaveText('3');
   await expect(output.locator('tbody tr').nth(1).locator('td').last()).toHaveText('7');
   await expect(run).toBeEnabled();
-  const projectId = await page.getByLabel('Project', { exact: true }).inputValue();
+  await manage(page);
+  const projectId = await page.getByLabel('选择指标', { exact: true }).inputValue();
   await deleteWithLaunchToken(page.request, `${projectsUrl}/${projectId}`);
 });
 
@@ -512,42 +534,62 @@ test('switches the default batch example to a working file stream', async ({ pag
   await mkdir(directory, { recursive: true });
   await writeFile(inputPath, '{"a":1,"b":2}\n{"a":3,"b":4}\n');
   await page.goto('/');
-  await page.getByRole('button', { name: 'New', exact: true }).click();
-  await page.getByRole('button', { name: 'Stream', exact: true }).click();
-  await expect(page.getByLabel('Graph name', { exact: true })).toHaveValue('main-pipeline');
-  await page.getByRole('textbox', { name: 'Options', exact: true }).nth(0).fill(JSON.stringify({ path: inputPath, format: 'json' }));
-  await page.getByRole('textbox', { name: 'Options', exact: true }).nth(1).fill(JSON.stringify({ path: outputPath, output: 'results' }));
-  await page.getByRole('button', { name: /Start job/ }).click();
+  await manage(page);
+  await page.getByRole('button', { name: '新建指标', exact: true }).click();
+  await page.getByRole('button', { name: '流处理', exact: true }).click();
+  await configure(page);
+  await expect(page.getByLabel('计算图名称', { exact: true })).toHaveValue('main-pipeline');
+  await page
+    .getByRole('textbox', { name: '配置参数', exact: true })
+    .nth(0)
+    .fill(JSON.stringify({ path: inputPath, format: 'json' }));
+  await page
+    .getByRole('textbox', { name: '配置参数', exact: true })
+    .nth(1)
+    .fill(JSON.stringify({ path: outputPath, output: 'results' }));
+  await finish(page);
+  await page.getByRole('button', { name: '启动任务' }).click();
+  await expect(page.locator('.open-output:enabled').first()).toBeVisible();
+  await monitor(page);
   await expect(page.locator('.status-pill.completed')).toBeVisible({ timeout: 15_000 });
-  await expect.poll(async () => (await readdir(outputPath, { recursive: true })).filter((path) => path.endsWith('.parquet')).length).toBeGreaterThan(0);
-  const projectId = await page.getByLabel('Project', { exact: true }).inputValue();
+
+  await expect
+    .poll(
+      async () =>
+        (await readdir(outputPath, { recursive: true })).filter((path) => path.endsWith('.parquet')).length,
+    )
+    .toBeGreaterThan(0);
+  await manage(page);
+  const projectId = await page.getByLabel('选择指标', { exact: true }).inputValue();
   await deleteWithLaunchToken(page.request, `${projectsUrl}/${projectId}`);
 });
 
 test('persists and validates a DataFusion UDF graph without browser code', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByText('Build the flow')).toBeVisible();
-  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await expect(page.getByRole('button', { name: '运行配置' })).toBeVisible();
+  await manage(page);
+  await page.getByRole('button', { name: '新建指标', exact: true }).click();
+  await page.getByText('自定义函数', { exact: true }).click();
   await expect(page.getByText('double_value', { exact: true })).toBeVisible();
 
-  await page.getByLabel('DataFusion expression').fill('doubled = double_value(a)');
+  await page.getByLabel('计算表达式').fill('doubled = double_value(a)');
   await page.locator('.udf-option input[type="checkbox"]').check({ force: true });
-  await page.getByRole('button', { name: 'Validate' }).click({ force: true });
-  await expect(page.getByText('Graph is valid')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Benchmark comparison' })).toBeVisible();
+  await page.getByRole('button', { name: '校验', exact: true }).click({ force: true });
+  await expect(page.getByText('计算图编译通过')).toBeVisible();
+  await monitor(page);
+  await expect(page.getByRole('heading', { name: '基准测试对比' })).toBeVisible();
 
   const projects = await page.request.get('http://127.0.0.1:8765/api/v3/projects');
   expect(projects.ok()).toBeTruthy();
   const summaries: { id: string }[] = await projects.json();
-  const selectedId = await page.getByLabel('Project', { exact: true }).inputValue();
+  await manage(page);
+  const selectedId = await page.getByLabel('选择指标', { exact: true }).inputValue();
   const summary = summaries.find(({ id }) => id === selectedId);
   expect(summary).toBeDefined();
   if (summary === undefined) {
     throw new Error('created project summary is missing');
   }
-  const project = await page.request.get(
-    `http://127.0.0.1:8765/api/v3/projects/${summary.id}`,
-  );
+  const project = await page.request.get(`http://127.0.0.1:8765/api/v3/projects/${summary.id}`);
   expect(project.ok()).toBeTruthy();
   const document = await project.json();
   expect(document.format_version).toBe(3);
@@ -569,7 +611,7 @@ test('persists and validates a DataFusion UDF graph without browser code', async
   expect(await validation.json()).toMatchObject({ valid: true, issues: [] });
 
   const downloadPromise = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Export JSON' }).click({ force: true });
+  await page.getByRole('button', { name: '导出 JSON' }).click({ force: true });
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe(`${summary.id}.json`);
   const downloadStream = await download.createReadStream();
@@ -579,16 +621,17 @@ test('persists and validates a DataFusion UDF graph without browser code', async
   }
 
   page.once('dialog', (dialog) => dialog.accept());
-  await page.getByLabel('Import project').setInputFiles({
+  await page.getByLabel('导入项目').setInputFiles({
     name: download.suggestedFilename(),
     mimeType: 'application/json',
     buffer: Buffer.concat(downloadChunks),
   });
-  await expect(page.getByText('Project imported')).toBeVisible();
+  await expect(page.getByText('指标已导入')).toBeVisible();
 
   page.once('dialog', (dialog) => dialog.accept());
-  await page.getByRole('button', { name: 'Delete', exact: true }).click({ force: true });
-  await expect(page.getByText('Project deleted')).toBeVisible();
+  await manage(page);
+  await page.getByRole('button', { name: '删除指标', exact: true }).click({ force: true });
+  await expect(page.getByText('指标已删除')).toBeVisible();
   const remaining = await page.request.get('http://127.0.0.1:8765/api/v3/projects');
   const remainingSummaries: { id: string }[] = await remaining.json();
   expect(remainingSummaries.map(({ id }) => id)).not.toContain(summary.id);
@@ -605,25 +648,33 @@ test('starts and observes a persistent continuous file job', async ({ page, requ
     expect(created.status()).toBe(201);
 
     await page.goto('/');
-    const project = page.getByLabel('Project', { exact: true });
+    await manage(page);
+    const project = page.getByLabel('选择指标', { exact: true });
     await expect(project.locator('option[value="stream_job_e2e"]')).toHaveCount(1);
     await project.selectOption('stream_job_e2e');
+
+    await manage(page);
     await expect(project).toHaveValue('stream_job_e2e');
+    await closeProject(page);
 
-    await page.getByRole('button', { name: 'Validate' }).click();
-    await expect(page.getByText('Graph is valid')).toBeVisible();
+    await page.getByRole('button', { name: '校验', exact: true }).click();
+    await expect(page.getByText('计算图编译通过')).toBeVisible();
 
-    const start = page.getByRole('button', { name: /Start job/ });
+    const start = page.getByRole('button', { name: '启动任务' });
     await expect(start).toBeEnabled();
     await start.click();
-    const metrics = page.getByRole('region', { name: 'Continuous job metrics' });
+    await expect(page.locator('.open-output:enabled').first()).toBeVisible();
+    await monitor(page);
+    const metrics = page.getByRole('region', { name: '流处理任务指标' });
     await expect(metrics).toBeVisible({ timeout: 20_000 });
-    await expect(metrics.getByText('completed', { exact: true })).toBeVisible();
+    await expect(metrics.getByText('已完成', { exact: true })).toBeVisible();
 
-    await expect.poll(async () => {
-      const entries = await readdir(streamSinkPath, { recursive: true });
-      return entries.some((entry) => entry.endsWith('.parquet'));
-    }).toBe(true);
+    await expect
+      .poll(async () => {
+        const entries = await readdir(streamSinkPath, { recursive: true });
+        return entries.some((entry) => entry.endsWith('.parquet'));
+      })
+      .toBe(true);
   } finally {
     await deleteWithLaunchToken(request, streamProjectUrl);
     await rm(streamFixtureDirectory, { recursive: true, force: true });
@@ -645,77 +696,85 @@ test.describe('persisted two-source SQL join', () => {
 
     await page.goto('/');
 
-    const project = page.getByLabel('Project', { exact: true });
+    await manage(page);
+    const project = page.getByLabel('选择指标', { exact: true });
     await expect(project).toBeVisible();
     await expect(project).toBeEnabled();
     await project.selectOption('two_source_e2e');
+    await manage(page);
     await expect(project).toHaveValue('two_source_e2e');
-    await expect(page.getByLabel('Project name')).toHaveValue('Two source E2E');
+    await expect(page.getByLabel('指标名称')).toHaveValue('Two source E2E');
+    await closeProject(page);
 
-    const sources = page.getByRole('region', { name: 'Data sources' });
+    await configure(page);
+    const sources = page.getByRole('region', { name: '项目输入' });
     await expect(sources.getByRole('article')).toHaveCount(2);
-    await expect(page.getByLabel('Graph input 1')).toHaveValue('left_source');
-    await expect(page.getByLabel('Graph input 2')).toHaveValue('right_source');
+    await expect(page.getByLabel('输入端口 1')).toHaveValue('left_source');
+    await expect(page.getByLabel('输入端口 2')).toHaveValue('right_source');
 
-    const toolboxBefore = await panelWidth(page, '.toolbox');
-    await dragSeparator(page, 'Resize Toolbox', 40);
-    const toolboxWidth = await panelWidth(page, '.toolbox');
+    await finish(page);
+    const toolboxBefore = await panelWidth(page, '.labgrid > .side');
+    await dragSeparator(page, '调整输入区宽度', 40);
+    const toolboxWidth = await panelWidth(page, '.labgrid > .side');
     expect(toolboxWidth).toBeGreaterThan(toolboxBefore + 30);
 
     const inspectorBefore = await panelWidth(page, '.inspector');
-    await dragSeparator(page, 'Resize Inspector', -32);
+    await dragSeparator(page, '调整节点面板宽度', -32);
     const inspectorWidth = await panelWidth(page, '.inspector');
     expect(inspectorWidth).toBeGreaterThan(inspectorBefore + 22);
 
     const addSql = page.getByRole('button', { name: /DataFusion SQL/i });
     await addSql.scrollIntoViewIfNeeded();
     await addSql.click();
-    const firstAlias = page.getByRole('textbox', { name: 'Input alias 1', exact: true });
+    const firstAlias = page.getByRole('textbox', { name: '输入别名 1', exact: true });
+    await page.locator('.props summary').filter({ hasText: '输入别名' }).click();
     await expect(firstAlias).toHaveValue('input');
-    await page.getByRole('button', { name: 'Add input alias' }).click();
-    const secondAlias = page.getByRole('textbox', { name: 'Input alias 2', exact: true });
+    await page.getByRole('button', { name: '添加输入别名' }).click();
+    const secondAlias = page.getByRole('textbox', { name: '输入别名 2', exact: true });
     await expect(secondAlias).toHaveValue('input_2');
     await secondAlias.fill('right');
     await secondAlias.press('Enter');
     await expect(secondAlias).toHaveValue('right');
-    await page.getByRole('button', { name: 'Delete node' }).click();
+    await page.getByRole('button', { name: '删除节点' }).click();
 
     await page.locator('.react-flow__node').filter({ hasText: 'join_result' }).click();
-    await expect(page.getByRole('textbox', { name: 'Input alias 1', exact: true }))
-      .toHaveValue('left');
-    await expect(page.getByRole('textbox', { name: 'Input alias 2', exact: true }))
-      .toHaveValue('right');
+    const aliases = page.locator('.props summary').filter({ hasText: '输入别名' });
+    if (!(await aliases.evaluate((e) => e.parentElement?.hasAttribute('open')))) await aliases.click();
+    await expect(page.getByRole('textbox', { name: '输入别名 1', exact: true })).toHaveValue('left');
+    await expect(page.getByRole('textbox', { name: '输入别名 2', exact: true })).toHaveValue('right');
 
-    const addSource = sources.getByRole('button', { name: 'Add data source' });
+    await configure(page);
+    const addSource = sources.getByRole('button', { name: '添加数据源' });
     await expect(addSource).toBeVisible();
     await expect(addSource).toBeEnabled();
     await addSource.scrollIntoViewIfNeeded();
     await addSource.click();
     await expect(sources.getByRole('article')).toHaveCount(3);
-    const removeSource = sources.getByRole('button', { name: 'Remove source 3' });
+    const removeSource = sources.getByRole('button', { name: '移除数据源 3' });
     await expect(removeSource).toBeVisible();
     await expect(removeSource).toBeEnabled();
     await removeSource.scrollIntoViewIfNeeded();
     await removeSource.click();
     await expect(sources.getByRole('article')).toHaveCount(2);
 
-    await page.getByRole('button', { name: 'Edit data source left' }).click();
-    await page.getByRole('textbox', { name: 'Data source data for left' })
+    await page.getByRole('button', { name: '编辑数据源 left' }).click();
+    await page
+      .getByRole('textbox', { name: '数据源内容 left' })
       .fill('[{"id":1,"value":4},{"id":2,"value":5}]');
-    await page.getByRole('button', { name: 'Confirm' }).click();
-    await expect(page.getByLabel('Data 1 preview'))
-      .toContainText('[{"id":1,"value":4},{"id":2,"value":5}]');
-    const save = page.getByRole('button', { name: 'Save' });
+    await page.getByRole('button', { name: '确认' }).click();
+    await expect(page.getByLabel('数据 1 预览')).toContainText('[{"id":1,"value":4},{"id":2,"value":5}]');
+    await finish(page);
+    const save = page.getByRole('button', { name: '保存', exact: true });
     await expect(save).toBeVisible();
     await expect(save).toBeEnabled();
     await save.click();
-    await expect(page.getByRole('status')).toHaveText('Project saved');
+    await expect(page.getByRole('status')).toHaveText('指标已保存');
 
-    const validate = page.getByRole('button', { name: 'Validate' });
+    const validate = page.getByRole('button', { name: '校验', exact: true });
     await expect(validate).toBeVisible();
     await expect(validate).toBeEnabled();
     await validate.click();
-    await expect(page.getByText('Graph is valid')).toBeVisible();
+    await expect(page.getByText('计算图编译通过')).toBeVisible();
 
     const saved = await request.get(twoSourceProjectUrl);
     expect(saved.ok()).toBeTruthy();
@@ -726,21 +785,24 @@ test.describe('persisted two-source SQL join', () => {
     ]);
 
     await page.reload();
-    await page.getByLabel('Project', { exact: true }).selectOption('two_source_e2e');
-    await expect(page.getByLabel('Project', { exact: true })).toHaveValue('two_source_e2e');
-    await expect.poll(() => panelWidth(page, '.toolbox')).toBeCloseTo(toolboxWidth, 0);
+    await manage(page);
+    await page.getByLabel('选择指标', { exact: true }).selectOption('two_source_e2e');
+    await manage(page);
+    await expect(page.getByLabel('选择指标', { exact: true })).toHaveValue('two_source_e2e');
+    await closeProject(page);
+    await expect.poll(() => panelWidth(page, '.labgrid > .side')).toBeCloseTo(toolboxWidth, 0);
     await expect.poll(() => panelWidth(page, '.inspector')).toBeCloseTo(inspectorWidth, 0);
-    const storedLayout = await page.evaluate(() => JSON.parse(
-      localStorage.getItem('calc-flow-studio:panel-layout:v1') ?? '{}',
-    ));
+    const storedLayout = await page.evaluate(() =>
+      JSON.parse(localStorage.getItem('calc-flow-studio:panel-layout:v1') ?? '{}'),
+    );
     expect(storedLayout).toMatchObject({
       version: 1,
       toolbox: toolboxWidth,
       inspector: inspectorWidth,
     });
 
-    await page.getByRole('button', { name: 'Validate' }).click();
-    await expect(page.getByText('Graph is valid')).toBeVisible();
+    await page.getByRole('button', { name: '校验', exact: true }).click();
+    await expect(page.getByText('计算图编译通过')).toBeVisible();
 
     expect(await deleteTwoSourceProject(request)).toBe(204);
   });

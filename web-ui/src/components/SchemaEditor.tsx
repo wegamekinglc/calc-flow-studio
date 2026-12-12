@@ -15,12 +15,12 @@ export function SchemaEditor({ fields, arrowTypes, onChange }: SchemaEditorProps
       {rows.map(({ key, value: field }, index) => (
         <div className="schema-row" key={key}>
           <input
-            aria-label="Field name"
+            aria-label="字段名"
             value={field.name}
             onChange={(event) => update(index, { name: event.target.value })}
           />
           <select
-            aria-label="Field type"
+            aria-label="字段类型"
             value={field.data_type}
             onChange={(event) => update(index, { data_type: event.target.value })}
           >
@@ -34,12 +34,12 @@ export function SchemaEditor({ fields, arrowTypes, onChange }: SchemaEditorProps
               checked={field.nullable}
               onChange={(event) => update(index, { nullable: event.target.checked })}
             />
-            null
+            可空
           </label>
           <button
             className="icon-button"
             type="button"
-            aria-label={`Remove ${field.name}`}
+            aria-label={`移除 ${field.name}`}
             onClick={() => {
               remove(index);
             }}
@@ -55,7 +55,7 @@ export function SchemaEditor({ fields, arrowTypes, onChange }: SchemaEditorProps
           append({ name: `field_${fields.length + 1}`, data_type: 'float64', nullable: true });
         }}
       >
-        + field
+        添加字段
       </button>
     </div>
   );

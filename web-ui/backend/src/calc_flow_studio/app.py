@@ -22,6 +22,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import Receive, Scope, Send
 
 from calc_flow_studio.code_diagnostics import register_sql_diagnostics_route
+from calc_flow_studio.labs import register_lab_routes
 from calc_flow_studio.openapi import project_openapi
 from calc_flow_studio.python_authoring import register_python_authoring_routes
 from calc_flow_studio.routes import (
@@ -218,6 +219,7 @@ def create_app(
     register_python_authoring_routes(app)
     register_example_routes(app, Path(example_output_directory), selected_run_manager)
     register_project_routes(app, projects, selected_runtime)
+    register_lab_routes(app, Path(project_directory), projects, selected_run_manager)
     register_preview_routes(app, projects, selected_run_manager, selected_runtime)
     register_job_routes(app, projects, selected_run_manager, selected_runtime)
     app.openapi = partial(project_openapi, app)

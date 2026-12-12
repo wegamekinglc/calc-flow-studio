@@ -19,9 +19,9 @@ export const validateInputAlias = (
   aliases: readonly string[],
 ): string | null => {
   const alias = draft.trim();
-  if (!alias) return 'Input alias is required';
+  if (!alias) return '输入别名不能为空';
   if (alias !== current && aliases.includes(alias)) {
-    return 'Input aliases must be unique';
+    return '输入别名不能重复';
   }
   return null;
 };

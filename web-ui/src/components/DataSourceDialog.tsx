@@ -85,7 +85,7 @@ export function DataSourceDialog({
       try {
         JSON.parse(dataText);
       } catch {
-        setError('Invalid inline JSON');
+        setError('内嵌 JSON 格式无效');
         return;
       }
     }
@@ -146,13 +146,13 @@ export function DataSourceDialog({
       <div className="data-source-dialog-surface">
         <header className="data-source-dialog-header">
           <div>
-            <span className="eyebrow">Data source</span>
-            <h2 id={headingId}>Edit data source {sourceLabel}</h2>
+            <span className="eyebrow">数据源</span>
+            <h2 id={headingId}>编辑数据源 {sourceLabel}</h2>
           </div>
           <button
             className="icon-button"
             type="button"
-            aria-label="Close data source editor"
+            aria-label="关闭数据源编辑器"
             onClick={discard}
           >
             ×
@@ -160,11 +160,11 @@ export function DataSourceDialog({
         </header>
         <div className="data-source-dialog-body">
           <label>
-            Data
+            数据
             <textarea
               ref={editorRef}
               className="data-source-dialog-editor"
-              aria-label={`Data source data for ${sourceLabel}`}
+              aria-label={`数据源内容 ${sourceLabel}`}
               aria-invalid={Boolean(error)}
               aria-describedby={error ? errorId : undefined}
               value={dataText}
@@ -182,10 +182,10 @@ export function DataSourceDialog({
         </div>
         <footer className="data-source-dialog-actions">
           <button className="ghost-button" type="button" onClick={discard}>
-            Cancel
+            取消
           </button>
           <button className="run-button" type="button" onClick={confirm}>
-            Confirm
+            确认
           </button>
         </footer>
       </div>

@@ -86,7 +86,7 @@ export type CatalogResponse = UdfCatalogEntry[];
 export const blankProject = (): ProjectCreateRequest => ({
   format_version: 3,
   id: `project_${crypto.randomUUID().replaceAll('-', '')}`,
-  name: 'Untitled flow',
+  name: '未命名指标',
   description: '',
   runtime: {
     mode: 'batch',

@@ -2,7 +2,7 @@ import type { NodeConfig, ProjectDocument } from '../types';
 import { hasLateOutput } from '../portNamesModel';
 
 export interface LoweredNodeInspection {
-  contract: 'strict ProjectDocument v3';
+  contract: '项目格式 v3（严格模式）';
   nodeId: string;
   nodeKind: NodeConfig['operator']['kind'];
   sourceExpressions: string[];
@@ -197,10 +197,10 @@ const rollingBounds = (outputs: readonly unknown[]): RollingBounds => ({
 });
 
 const rollingHistoryFacts = (bounds: RollingBounds): string[] => [
-  bounds.rows === null ? null : `row-frame history≤${bounds.rows} rows`,
+  bounds.rows === null ? null : `行窗口历史≤${bounds.rows} 行`,
   bounds.duration === null
     ? null
-    : `duration-frame history≤${bounds.duration}µs`,
+    : `时间窗口历史≤${bounds.duration}µs`,
 ].filter(isString);
 
 const rollingStateFact = (node: NodeConfig): string => {
@@ -208,10 +208,10 @@ const rollingStateFact = (node: NodeConfig): string => {
   const bounds = rollingBounds(node.operator.spec.outputs);
   const cost = inputSchemaCost(node);
   return [
-    'bounded',
+    '有界',
     ...rollingHistoryFacts(bounds),
-    `fixed≥${cost.fixed} B/retained row`,
-    `variable=${cost.variable}`,
+    `固定开销≥${cost.fixed} 字节/保留行`,
+    `可变长度字段数=${cost.variable}`,
   ].join(' · ');
 };
 
@@ -221,32 +221,32 @@ const stateFact = (node: NodeConfig): string => {
   if (operator.kind === 'cross_section') {
     const cost = inputSchemaCost(node);
     return [
-      'bounded by watermark-final groups',
-      'active_groups=runtime',
-      `fixed≥${cost.fixed} B/retained row`,
-      `variable=${cost.variable}`,
+      '受水位线确定的分组限制',
+      '活动分组数取决于运行情况',
+      `固定开销≥${cost.fixed} 字节/保留行`,
+      `可变长度字段数=${cost.variable}`,
     ].join(' · ');
   }
   if (operator.kind === 'stream_join') {
     const { max_state_rows_per_side: rows, max_state_bytes_per_side: bytes } =
       operator.spec.limits;
-    return `bounded · rows≤${rows} per side · bytes≤${bytes} per side`;
+    return `有界 · 行数≤${rows}（每侧） · 字节数≤${bytes}（每侧）`;
   }
   if (operator.kind === 'stream_asof_join') {
     const { max_state_rows: rows, max_state_bytes: bytes } = operator.spec.limits;
-    return `bounded · rows≤${rows} total · bytes≤${bytes} total`;
+    return `有界 · 行数≤${rows}（合计） · 字节数≤${bytes}（合计）`;
   }
   if (operator.kind === 'bounded_over' || operator.kind === 'bounded_order' || operator.kind === 'distinct') {
     const { max_rows: rows, max_bytes: bytes } = operator.spec.state_budget;
-    return `bounded · rows≤${rows} · bytes≤${bytes}`;
+    return `有界 · 行数≤${rows} · 字节数≤${bytes}`;
   }
-  if (operator.kind === 'window') return 'bounded by declared window';
-  if (operator.kind === 'snapshot_sql') return 'latest complete relations · checkpointed replacement state';
+  if (operator.kind === 'window') return '受声明的窗口限制';
+  if (operator.kind === 'snapshot_sql') return '最新完整表 · 已纳入检查点的替换状态';
   if (operator.kind === 'sql' && operator.aggregate_output === 'changelog') {
-    return 'aggregate state · retract/upsert changelog';
+    return '聚合状态 · 撤回和更新日志';
   }
-  if (operator.kind === 'external') return 'unknown · provider lifecycle not encoded';
-  return 'stateless';
+  if (operator.kind === 'external') return '未声明提供方的生命周期';
+  return '无状态';
 };
 
 const latePolicyKind = (value: unknown): string => {
@@ -258,33 +258,33 @@ const watermarkFact = (node: NodeConfig): string => {
   const operator = node.operator;
   if (operator.kind === 'rolling' || operator.kind === 'cross_section') {
     return [
-      hasLateOutput(node) ? 'required · output only' : 'required',
-      `event_time=${operator.spec.event_time}`,
-      `lateness=${operator.spec.allowed_lateness_micros}µs`,
-      `policy=${latePolicyKind(operator.spec.late_policy)}`,
+      hasLateOutput(node) ? '需要 · 仅用于输出' : '需要',
+      `事件时间=${operator.spec.event_time}`,
+      `允许迟到=${operator.spec.allowed_lateness_micros}µs`,
+      `策略=${latePolicyKind(operator.spec.late_policy)}`,
     ].join(' · ');
   }
   if (operator.kind === 'stream_join') {
     return [
-      'required',
-      `left=${operator.spec.left_event_time}`,
-      `right=${operator.spec.right_event_time}`,
+      '需要',
+      `左侧=${operator.spec.left_event_time}`,
+      `右侧=${operator.spec.right_event_time}`,
     ].join(' · ');
   }
   if (operator.kind === 'stream_asof_join') {
-    return 'required on both inputs · strictly past left time · idle waits';
+    return '两个输入都需要 · 严格超过左侧时间 · 空闲时等待';
   }
   if (operator.kind === 'bounded_over' || operator.kind === 'bounded_order' || operator.kind === 'distinct') {
     const history = operator.spec.history;
     return history.kind === 'closed_window'
-      ? `closes at watermark or EOF · event_time=${history.event_time_column}`
-      : 'finalizes at bounded source EOF';
+      ? `到达水位线或文件结束时关闭 · 事件时间=${history.event_time_column}`
+      : '有界输入结束时确定';
   }
-  if (operator.kind === 'window') return 'required by window finality';
+  if (operator.kind === 'window') return '窗口最终结果需要水位线';
   if (operator.kind === 'external') {
-    return 'unknown · provider watermark contract not encoded';
+    return '未声明提供方的水位线约定';
   }
-  return 'not required';
+  return '不需要';
 };
 
 type StaticInput = NonNullable<ProjectDocument['static_inputs']>[number];
@@ -292,8 +292,8 @@ type ExternalOperator = Extract<NodeConfig['operator'], { kind: 'external' }>;
 type MatrixBackend = 'numpy' | 'jax';
 
 const staticInputDescription = (input: StaticInput): string => input.kind === 'array'
-  ? `${input.name} · array · ${input.backend} · ${input.dtype} · [${input.shape.join(', ')}]`
-  : `${input.name} · table · fields=${input.schema.length}`;
+  ? `${input.name} · 数组 · ${input.backend} · ${input.dtype} · [${input.shape.join(', ')}]`
+  : `${input.name} · 数据表 · 字段数=${input.schema.length}`;
 
 const nodeStaticInputs = (project: ProjectDocument, node: NodeConfig): StaticInput[] => {
   const declared = project.static_inputs ?? [];
@@ -465,13 +465,13 @@ const copyBoundaries = (
   if (matrix === null) return [];
   const staticFacts = staticInputs.map((input) => {
     const bytes = safeStaticBytes(input);
-    return `static ${input.name} → provider · bytes=${bytes ?? 'runtime'}`;
+    return `静态输入 ${input.name} → 提供方 · 字节数=${bytes ?? 'runtime'}`;
   });
   return [
-    `table → dense array · columns=${matrix.columnCount} · rows=runtime`,
-    ...(matrix.backend === 'jax' ? ['host → device · backend=jax'] : []),
+    `表 → 稠密数组 · 列数=${matrix.columnCount} · 行数取决于运行情况`,
+    ...(matrix.backend === 'jax' ? ['主机 → 设备 · 后端为 JAX'] : []),
     ...staticFacts,
-    'array → table · rows preserved',
+    '数组 → 表 · 保留行数',
   ];
 };
 
@@ -481,7 +481,7 @@ export const inspectLoweredNode = (
 ): LoweredNodeInspection => {
   const staticInputs = nodeStaticInputs(project, node);
   return {
-    contract: 'strict ProjectDocument v3',
+    contract: '项目格式 v3（严格模式）',
     nodeId: node.id,
     nodeKind: node.operator.kind,
     sourceExpressions: sourceExpressions(node),
@@ -490,7 +490,7 @@ export const inspectLoweredNode = (
     staticInputs: staticInputs.map(staticInputDescription),
     providerIdentity: node.operator.kind === 'external'
       ? `${node.operator.provider}:${node.operator.name}@${node.operator.version}`
-      : 'native calc-flow operator',
+      : 'Calc Flow 内置算子',
     copyBoundaries: copyBoundaries(node, staticInputs),
   };
 };

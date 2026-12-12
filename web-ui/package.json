@@ -28,6 +28,7 @@
     "@lezer/highlight": "1.2.5",
     "@xyflow/react": "12.11.2",
     "codemirror": "6.0.2",
+    "lucide-react": "1.91.0",
     "react": "19.2.7",
     "react-dom": "19.2.7"
   },

@@ -1,0 +1,2079 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calc Flow Studio · 数据、计算、输出交互原型</title>
+<style>
+*{box-sizing:border-box}
+:root{
+ --bg:#101319;--nav:#15191f;--panel:#171c23;--sub:#1d232c;--deep:#10141a;
+ --edge:#292f38;--line:#343c46;--text:#f0f3f8;--soft:#c8cfd9;--muted:#919cac;--dim:#818d9e;
+ --mint:#64e5bf;--green:#4bd8ac;--tint:#193831;--blue:#83b4ff;--violet:#b59bff;--gold:#f4bd75;
+ --mono:"SFMono-Regular",Consolas,"Liberation Mono","Microsoft YaHei",monospace;
+ font:14px/1.5 "Inter","Segoe UI","PingFang SC","Microsoft YaHei UI","Microsoft YaHei",sans-serif;
+ color-scheme:dark;background:var(--bg);color:var(--soft);font-synthesis:none;
+}
+body,h1,h2,h3,p,pre{margin:0}
+body{min-width:1024px}
+#app{height:100dvh;min-height:650px;display:grid;grid-template-rows:62px 1fr;overflow:hidden}
+h1,h2,h3,b,strong{color:var(--text);font-weight:600}
+h1{font-size:23px;letter-spacing:.01em}h2{font-size:16px}h3{font-size:14px}
+button,input,select,textarea{font:inherit;outline:none;color:inherit;border:0;background:none}
+button{padding:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;border-radius:6px;transition:color .15s,background-color .15s,border-color .15s}
+button:hover{color:white;background:#ffffff0a}
+button:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+input,select,textarea,.input{width:100%;min-width:0;height:37px;color:var(--text);border-radius:6px;background:var(--deep);border:1px solid var(--line);padding:0 11px;font-size:13px}
+input:focus,textarea:focus,select:focus,.search:focus-within{border-color:var(--mint);box-shadow:0 0 0 2px #64e5bf19}
+input::placeholder,textarea::placeholder{color:var(--dim)}
+input[type=checkbox]{width:15px;height:15px;accent-color:var(--mint)}
+textarea{font:13px/1.65 var(--mono);padding:12px;resize:vertical;min-height:92px}
+svg.ico{flex:none;vertical-align:middle;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+code,pre,.mono{font-family:var(--mono);font-variant-ligatures:none}
+code{font-size:13px}small,.sm{font-size:12px}
+.muted{color:var(--muted)}.dim{color:var(--dim)}.text{color:var(--text)}
+.mint,.stream{color:var(--mint)}.blue,.table{color:var(--blue)}.violet{color:var(--violet)}.gold,.file{color:var(--gold)}.error{color:#ff9297}
+.flex,.row,.spread,.actions{display:flex;align-items:center;gap:10px}.spread{justify-content:space-between}.row{gap:7px}.actions{gap:10px}
+.fill{flex:1;min-width:0}.truncate{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.stack{display:grid;gap:16px;align-content:start;min-width:0}
+.rule{width:1px;height:18px;background:var(--line);flex:none}.sep{border-top:1px solid var(--edge)}
+.btn{font-weight:500;font-size:13px;color:#e4e9ef;background:var(--sub);height:36px;padding:0 14px;border:1px solid #38414d}
+.btn:hover{background:#29313b;border-color:#4a5664}
+.btn.primary,.primary{background:var(--mint);border-color:var(--mint);color:#0b2a23;font-weight:600}
+.primary:hover{background:#85efd1;border-color:#85efd1;color:#0d3027}
+.btn.small{height:30px;padding:0 10px;font-size:12px;gap:6px}
+.bare{padding:6px 9px;font-size:13px}.icon{border-radius:5px;height:29px;width:29px;color:var(--muted);flex:none}
+button:disabled{opacity:.45;cursor:default;pointer-events:none}
+.chip,.tag,.num{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;font-size:12px;border-radius:5px;background:#252c36;color:#acb8c7;white-space:nowrap;line-height:18px}
+.num{padding:0 6px;font-size:11px;min-width:18px;justify-content:center}
+.chip{background:#1b3832;color:var(--mint);font-size:12px}
+.dot{display:inline-block;width:6px;height:6px;flex:none;border-radius:50%;background:var(--green)}
+.tile{flex:none;width:32px;height:32px;display:inline-grid;place-items:center;border-radius:8px;background:color-mix(in srgb,currentColor 13%,transparent)}
+.topbar{display:flex;align-items:center;padding:0 26px 0 22px;background:#14181e;border-bottom:1px solid var(--edge)}
+.brand{display:flex;gap:11px;align-items:center;font-size:18px;font-weight:650;color:white;letter-spacing:-.35px}
+.brand .studio{font-weight:400;color:#a9b3c1}.brand svg{width:30px}
+.topbar>.rule{height:23px;margin:0 27px 0 32px}
+.topbar nav{height:100%;display:flex;align-items:stretch;gap:26px}
+.topbar nav button{position:relative;color:#a1aaba;font-size:14px;gap:9px;border-radius:0;padding:0 6px;font-weight:500}
+.topbar nav button:hover{color:white;background:none}
+.topbar nav button.on{color:var(--mint);font-weight:600}
+.topbar nav button.on::after,.tabs button.on::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--mint)}
+.topbar .tools{margin-left:auto;gap:18px;color:#abb6c4;font-size:13px}
+.tools .dot{box-shadow:0 0 0 4px #4bd8ac14;margin-right:3px}
+.layout{min-height:0;display:grid;grid-template-columns:248px minmax(0,1fr)}
+.side{display:flex;flex-direction:column;min-height:0;background:var(--nav);border-right:1px solid var(--edge)}
+.sidehead{padding:24px 18px 18px;display:grid;gap:18px}
+.sidehead .btn{height:29px;font-size:12px;padding:0 10px;gap:5px}
+.search{display:flex;gap:9px;align-items:center;color:var(--muted);padding:0 11px;height:35px;background:#10141a;border:1px solid var(--edge);border-radius:6px}
+.search input{border:0;padding:0;box-shadow:none;background:transparent;font-size:13px;height:100%}
+kbd{font:12px var(--mono);padding:1px 5px;background:#1c222a;border-radius:4px;color:#99a3b1;border:1px solid #343b46}
+.scroll{overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent;min-height:0}
+.tree{padding:0 12px 22px;flex:1}
+.group{margin-bottom:19px}
+.grouphead{height:30px;display:flex;justify-content:flex-start;gap:6px;padding:0 7px;margin-bottom:4px;font-size:12px;color:var(--muted);font-weight:500}
+.grouphead .dim{margin-left:3px}
+.item{display:flex;justify-content:flex-start;width:100%;padding:0 14px;gap:11px;font-size:13.5px;height:40px;margin:2px 0;color:#c7cfd9}
+.tree .item{padding-left:23px}
+.item.on{background:#1c3732;color:var(--mint);font-weight:550}
+.item .dot{width:5px;height:5px;margin-left:auto}
+.sidefoot{display:flex;align-items:center;padding:17px;border-top:1px solid var(--edge);margin-top:auto}
+.sidefoot button{width:100%}
+.detail{padding:28px clamp(24px,2.5vw,46px) 32px;overflow:auto;min-height:0}
+.detail-inner{max-width:1510px;margin:0 auto}
+.identity{display:flex;align-items:center;gap:14px}
+.identity .tile{height:50px;width:50px;border-radius:12px}
+.identity h1{line-height:1.45}
+.identity code{font-size:13px;color:#98a5b7}
+.identity .icon{height:21px;width:22px}
+.tabs{display:flex;align-items:stretch;gap:30px;height:50px;border-bottom:1px solid var(--edge);margin:15px 0 23px}
+.tabs button{color:#a6b0bf;font-size:14px;position:relative;border-radius:0;gap:7px;padding:0 2px}
+.tabs button:hover{color:white;background:none}
+.tabs button.on{color:var(--mint);font-weight:600}
+.tabs button.on .num{color:var(--mint);background:var(--tint)}
+.card{background:var(--panel);border:1px solid var(--edge);border-radius:10px;overflow:hidden}
+.monitor{display:grid;grid-template-columns:minmax(0,1fr) 30%;align-items:center;min-height:205px}
+.chart{padding:19px 25px 16px;min-width:0;align-self:stretch}
+.big{font:600 27px/1.2 'Segoe UI',sans-serif;letter-spacing:-.4px}
+.charttop{display:flex;align-items:baseline;gap:9px}.charttop .muted{font-size:13px}.charttop .sm{font-size:12px}
+.chart select{width:auto;height:27px;padding:0 6px;font-size:12px;border-color:var(--line);background:transparent;color:var(--soft)}
+option{background:var(--sub);color:var(--text)}
+.plot{position:relative;margin:14px 5px 0 0;height:100px;cursor:crosshair}
+.plot svg{overflow:visible}
+.axis{display:flex;justify-content:space-between;font:11px var(--mono);color:var(--dim);margin:10px -3px 0}
+.tooltip{position:absolute;pointer-events:none;display:none;transform:translate(-50%,-112%);padding:6px 10px;border:1px solid #374551;color:white;background:#222b35;border-radius:5px;white-space:nowrap;font:12px var(--mono);box-shadow:0 4px 10px #0004}
+.meta{display:grid;gap:17px;height:fit-content;padding:0 clamp(20px,2vw,36px);border-left:1px solid var(--edge);font-size:13px}
+.meta .spread{align-items:baseline;gap:16px}.meta .muted{flex:none}.meta code{overflow-wrap:anywhere;color:#e1e6ef}
+.schema-head{margin:26px 0 14px}.schema-head .tabs{margin:0;gap:24px;height:36px;border-bottom:none}
+.schema-head .tabs button{font-size:15px;font-weight:550;padding:0}
+.schema-head .tabs button.on{color:var(--text)}
+.schema-head .tabs button.on:after{display:none}
+.schema-head .tabs button+button:before{content:"";background:var(--line);width:1px;height:15px;margin:0 14px 0 -4px}
+table{border-spacing:0;border-collapse:collapse;text-align:left;width:100%;font-size:13px;white-space:nowrap}
+th,td{padding:0 20px;height:53px;border-bottom:1px solid var(--edge)}
+th{color:#a4afbe;font-size:12px;font-weight:500;background:#1c222a;height:42px}
+tbody tr:last-child td{border-bottom:0}tbody tr:hover{background:#ffffff03}
+td code{font-size:13px;color:#dae1ec}
+.fields td:first-child{width:49px;padding-right:4px;color:#728093;font:12px var(--mono);text-align:center}
+.fields td:nth-child(2) code{color:#eff3fa;font-size:14px}
+.fields td:nth-child(3){width:20%}
+.ftype{display:inline-flex;align-items:center;gap:9px;font:13px var(--mono)}
+.ftype svg{stroke-width:2}
+.role{display:inline-flex;align-items:center;gap:5px;padding:2px 7px;border-radius:5px;font-size:12px;background:color-mix(in srgb,currentColor 10%,transparent)}
+.fbar{padding:15px 1px;color:var(--muted);font-size:12px}
+.empty{padding:40px 20px;text-align:center;color:var(--muted)}
+.pad{padding:22px}.note{font-size:13px;line-height:1.85;color:#a4afbe}
+.info{padding:12px 15px;display:flex;align-items:flex-start;gap:9px;border-radius:7px;background:#202c32;color:#b8d6d9;font-size:13px;line-height:1.7}
+.info svg{margin-top:2px}
+@media (max-width:1250px){
+ .layout{grid-template-columns:216px minmax(0,1fr)}th,td{padding:0 11px}.detail{padding:24px 22px}.meta{padding:0 15px}.monitor{grid-template-columns:minmax(0,1fr) 31%}.chart{padding:18px}
+}
+@media (max-height:845px){.detail{padding-top:20px}.monitor{min-height:164px}.plot{height:74px}.meta{gap:13px}.tabs{margin:10px 0 17px}.schema-head{margin:16px 0 10px}td{height:46px}.item{height:36px}.group{margin-bottom:12px}}
+
+.tree .item>.ico{color:var(--c)}.tree .item:has(.ico){--c:var(--mint)}.tree .item:has(use[href="#i-table-2"]){--c:var(--blue)}.tree .item:has(use[href="#i-file-text"]){--c:var(--gold)}
+.dot.endpoint{position:absolute;right:-3px;transform:translateY(-50%);width:7px;height:7px;box-shadow:0 0 0 5px #64e5bf26;background:var(--mint)}
+.staticmeta{display:flex;padding:26px;gap:8%;flex-wrap:wrap}.staticmeta .stack{gap:7px}
+#toast{position:fixed;bottom:28px;left:50%;transform:translate(-50%,15px);background:#222c36;box-shadow:0 8px 30px #0004;border:1px solid #394753;border-radius:7px;padding:10px 18px;opacity:0;pointer-events:none;transition:.18s;z-index:20;font-size:13px}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+dialog{padding:0;outline:0;width:640px;max-width:calc(100vw - 60px);max-height:calc(100dvh - 60px);background:var(--panel);border:1px solid #353e4b;border-radius:14px;box-shadow:0 28px 90px #03050990;color:var(--soft)}
+dialog[open]{display:flex;flex-direction:column}
+dialog::backdrop{background:#05080dc2;backdrop-filter:blur(3px)}
+dialog header,dialog footer{padding:17px 24px;border-bottom:1px solid var(--edge)}
+dialog header h2{font-size:17px}
+dialog footer{border-bottom:none;border-top:1px solid var(--edge);min-height:68px}
+.modalbody{padding:23px 25px 26px}
+dialog.wizard{width:780px}dialog.large{width:1000px}
+.wizard .modalbody,.large .modalbody{display:grid;gap:20px}
+.steps{display:flex;align-items:center;gap:12px;margin:0 auto 3px;width:86%}
+.steps .line{flex:1;border-top:1px dashed var(--line)}
+.steps span{white-space:nowrap;font-size:13px}
+.steps em{display:inline-grid;place-items:center;border-radius:20px;margin-right:7px;width:22px;height:22px;background:#28303a;font:500 12px 'Segoe UI'}
+.steps .mint em{background:var(--mint);color:#0e241f}
+.choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}
+.choice{position:relative;flex-direction:column;align-items:start;padding:17px 14px 16px;background:#1b2129;border:1px solid var(--line);border-radius:9px;gap:5px}
+.choice .tile{margin-bottom:7px}.choice small{text-align:left;white-space:normal}
+.choice.on{background:#1b302f;border-color:var(--mint)}.choice>.ico{position:absolute;top:16px;right:14px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px 17px}
+.grid .span{grid-column:1/-1}
+.field{font-size:13px;display:grid;align-content:start;gap:7px;min-width:0}
+.field>span{color:#b7c2cf}.field input{height:37px}
+.editable td,.editable th{padding:0 7px;height:48px}.editable th{height:36px}.editable td:first-child,.editable th:first-child{padding-left:13px}.editable input,.editable select{height:32px;padding:0 8px}.editable td:nth-child(1){width:23%}.editable td:nth-child(2){width:24%}.editable td:nth-child(3){text-align:center;width:9%}.editable td:nth-child(4){width:16%}
+.editable td:nth-child(3) input{height:15px}
+.editable th:nth-child(3){text-align:center}
+.editable code{font-size:12px}
+.pick{background:#12171e;border:1px solid var(--edge);border-radius:8px;overflow:hidden}
+.pick>button,.pick>label{display:flex;width:100%;padding:13px 16px;border-radius:0;cursor:pointer;gap:12px;border-bottom:1px solid var(--edge);align-items:center;justify-content:flex-start;text-align:left}
+.pick>button:last-child,.pick>label:last-child{border:0}.pick>label:hover{background:#ffffff06}
+.pick input[type=checkbox]{margin-left:auto}
+.guide{line-height:1.9}.guide strong{display:block;margin-bottom:3px}.guide code{color:var(--mint)}
+.modalbody h3{font-size:15px}
+dialog .sideNote{font-size:12px;color:var(--muted);margin-top:-4px}
+input[readonly]{color:var(--muted)}
+.warn{background:#342d23;color:#e8c089}
+
+
+/* Metric workspace */
+.workspace{min-height:0;display:grid;grid-template-rows:64px minmax(0,1fr)}
+.bar{height:64px;padding:0 21px;background:#171c23;border-bottom:1px solid var(--edge)}
+.bar .titlebtn{font-size:17px;font-weight:600;gap:10px;color:var(--text)}
+.bar .titlebtn>.ico{color:var(--muted)}
+.bar .actions{gap:9px}.bar .btn{height:33px;padding:0 13px}
+.bar .rule{margin:0 6px}
+.mode,.segments{padding:3px;border-radius:8px;background:#10141a;border:1px solid var(--edge);display:flex;align-items:center;width:fit-content}
+.mode button,.segments button{font-size:12px;padding:5px 13px;border-radius:5px;color:#9ba8ba;line-height:17px;gap:6px}
+.mode button.on,.segments button.on{background:#29313b;color:#e8eef6;box-shadow:0 1px 3px #0002}
+.mode button.on{background:#1e3932;color:var(--mint)}
+.labgrid{min-height:0;display:grid;grid-template-columns:232px minmax(0,1fr) 330px}
+.labgrid.nodock{grid-template-columns:232px minmax(0,1fr)}
+.labgrid.wide{grid-template-columns:minmax(0,1fr)}
+.metricside{overflow:auto;scrollbar-width:thin}
+.sourceGroup{padding:17px 12px 16px}
+.sidetitle{display:flex;align-items:center;justify-content:space-between;margin:0 5px 11px 7px;min-height:28px}
+.sidetitle .icon{background:#232c34;color:#c3d0dc;width:24px;height:24px}
+.binding{display:flex;align-items:center;gap:7px;text-align:left;width:100%;justify-content:flex-start;height:36px;padding:0 7px;color:#d5dde6;font-size:13px}
+.binding .version{font-size:11px;color:#909cac}
+.binding .version.gold{color:var(--gold)}
+.fieldlist{padding:1px 0 5px 15px;margin:0 0 6px 14px;border-left:1px solid var(--line)}
+.fieldlist button{height:29px;font:12.5px var(--mono);color:#aab6c6;justify-content:flex-start;padding:0 3px;width:100%;gap:7px}
+.fieldlist button:hover{color:white}
+.library{padding:18px 12px;border-top:1px solid var(--edge)}
+.library .item{height:43px;padding:0 8px;font-size:13px}.library .item .tile{height:27px;width:27px;border-radius:6px}
+.library .item>.ico{opacity:0;margin-left:auto}.library .item:hover>.ico{opacity:1}
+.metricside .sidefoot{padding:14px 12px}.metricside .sidefoot button{justify-content:space-between;color:#9fabb9}
+.center{min-width:0;min-height:0;display:grid;grid-template-rows:minmax(0,1fr) clamp(254px,29vh,316px)}
+.center.fold{grid-template-rows:minmax(0,1fr) 45px}
+.canvas{position:relative;overflow:hidden;background-color:#10141a;background-image:radial-gradient(#2a323c 1px,transparent 1px);background-size:20px 20px;background-position:7px 7px}
+.canvasbar,.canvasfoot{position:absolute;display:flex;align-items:center;justify-content:space-between;z-index:3;left:19px;right:19px;pointer-events:none}
+.canvasbar>* ,.canvasfoot>*{pointer-events:auto}
+.canvasbar{top:16px}.canvasfoot{bottom:15px}
+.segments,.floattools{background:#191f27;border:1px solid #303944;padding:3px;box-shadow:0 3px 7px #0002;border-radius:7px}
+.segments button.on{background:#303945;color:#f4f7fc}
+.floattools{display:flex;align-items:center;gap:3px}
+.floattools .icon{height:25px;width:27px;color:#b8c3d1}
+.floattools .rule{height:15px;margin:0 3px}.pct{width:44px;font:12px var(--mono)}
+.canvasfoot .muted{font-size:12px;background:#10141acd;padding:3px 6px}
+.viewport{position:absolute;inset:60px 0 48px;overflow:visible;touch-action:none;cursor:grab}
+.viewport:active{cursor:grabbing}
+.stage{position:absolute;width:864px;height:386px;top:50%;left:50%;transform-origin:center;user-select:none}
+.wires{position:absolute;inset:0;overflow:visible;width:100%;height:100%;pointer-events:none}
+.wire{fill:none;stroke:#647889;stroke-width:1.8}
+.wire.hot{stroke:#54c9a9;stroke-width:2}
+.node{width:164px;position:absolute;display:flex;align-items:flex-start;flex-direction:column;gap:9px;justify-content:center;border-radius:10px;border:1.4px solid #3d4854;height:78px;background:#1b222b;box-shadow:0 4px 12px #0003;cursor:grab;text-align:left;padding:0 13px}
+.node:hover{background:#222c36;border-color:#7a8899}
+.node:active{cursor:grabbing}
+.node.selected{background:#1a2b2b;border:1.5px solid var(--mint);box-shadow:0 0 0 3px #63e5bf21,0 8px 20px #0002}
+.node .row{width:100%;gap:8px}
+.node .tile{width:25px;height:25px;border-radius:6px}.node b{font-size:13.5px}
+.node small{font:12px var(--mono);color:#a7b5c7;display:block;max-width:100%}
+.node .pin{width:10px;height:10px;position:absolute;border-radius:50%;background:#161e27;border:2px solid #8e9eaf;margin-top:-5px}
+.pin.in{left:-5px}.pin.out{right:-5px}.node .pin.hot{border-color:var(--mint);background:#163d36}
+.node .sub{font-size:10px;color:#8f9fb1;margin-left:auto}
+.dock{display:flex;flex-direction:column;overflow:auto;min-height:0;min-width:0;scrollbar-width:thin;background:var(--nav);border-left:1px solid var(--edge)}
+.dock-title{padding:0 16px 0 19px;min-height:53px;border-bottom:1px solid var(--edge)}
+.dock-title h2{font-size:14px}
+.props{padding:19px 18px;display:grid;gap:19px;align-content:start;min-width:0}
+.props .field{gap:8px;font-size:12px}
+.props .field>span{color:#aeb9c8}
+.props h3{font-size:13px}.props .field input{font-size:13px}
+.codebox{border:1px solid var(--line);background:#0f131a;border-radius:7px;overflow:hidden}
+.codebox .codebody{font:12.5px/1.83 var(--mono);position:relative;padding:12px 0;min-height:158px;overflow:auto}
+.linecode{display:flex;white-space:pre;width:max-content;padding-right:12px;color:#d7e1ed}
+.lineno{color:#576374;user-select:none;min-width:32px;display:inline-block;text-align:right;margin-right:12px;padding-right:3px}
+.kw{color:#c19bff}.attr{color:#72dfc4}.lit{color:#f6c37d}.com{color:#788d9c}
+.codebox .codebar{height:34px;border-bottom:1px solid var(--edge);padding:0 6px 0 11px;background:#191f27}
+.codebox .codebar .icon{width:24px;height:24px}.codebar .ico{width:14px;height:14px}
+.props .linecode .lineno{min-width:21px;margin-right:9px}
+.props .sm{font-size:12px}
+.outfields{padding-top:16px;border-top:1px solid var(--edge);display:grid;gap:5px}
+.outfields h3{margin:0 0 5px}
+.outfields .spread{font:12.5px var(--mono);height:25px;align-items:center}
+.outfields .spread small{font-size:11.5px}
+.outfields .spread code{font:inherit}
+.resultbox{min-height:0;border-top:1px solid var(--line);background:#161b22;display:flex;flex-direction:column;overflow:hidden}
+.resultbox .tabs{margin:0;height:44px;gap:22px;border-bottom:0}
+.resultbox .tabs button{font-size:13px}
+.resulthead{padding:0 13px 0 19px;border-bottom:1px solid var(--edge);min-height:44px}
+.resulthead .row{gap:9px}
+.resultbox table{font-family:var(--mono);font-size:12.5px}
+.resultbox td,.resultbox th{height:30px;padding:0 16px;border-bottom:1px solid #252d36}
+.resultbox th{height:33px;color:#b2c0d0;font-weight:400;position:sticky;top:0;z-index:1}
+.resultbox td:first-child{color:#677688;width:30px}
+.resultbox .values td:last-child{color:var(--mint)}
+.resultbox .values td:nth-child(n+4),.resultbox .values th:nth-child(n+4){text-align:right}
+.resultbox .scroll{flex:1}
+.resultswitch{min-height:43px;padding:0 19px}
+.resultswitch select{font:12px var(--mono);height:27px;width:auto;background:#1e252f;padding:0 6px}
+.resultswitch small{font-size:12px}
+.resultswitch .btn{height:27px}
+.pyspace{position:absolute;inset:66px 19px 16px}.pyspace .codebox{height:100%;display:flex;flex-direction:column}
+.pyspace .codebody{flex:1;min-height:0;font-size:13px}
+dialog.codeModal{width:800px}#codeInput{height:46vh;font-size:14px;tab-size:4}
+@media(max-width:1350px){.labgrid{grid-template-columns:210px minmax(0,1fr) 300px}.labgrid.nodock{grid-template-columns:210px minmax(0,1fr)}.props{padding:15px 13px}.resultbox th,.resultbox td{padding:0 10px}.resultbox .tabs{gap:12px}.resulthead{padding:0 10px}.resultbox th{font-size:11px}.fieldlist button{font-size:11.5px}}
+@media(max-width:1160px){.labgrid:not(.wide){grid-template-columns:187px minmax(0,1fr) 277px}.labgrid.nodock{grid-template-columns:187px minmax(0,1fr)}.bar .actions{gap:5px}.bar .btn{padding:0 9px}.props .codebody{font-size:11px}.bar>.flex>.sm{display:none}.fieldlist button{font-size:11px}.resultbox .tabs button{font-size:12px}.resulthead .sm{font-size:11px}.resultbox .tabs{gap:9px}}
+@media(max-height:860px){.center{grid-template-rows:minmax(0,1fr) 236px}.props{gap:13px;padding-top:13px}.library .item{height:37px}.sourceGroup,.library{padding-top:12px;padding-bottom:12px}.canvasbar{top:10px}.canvasfoot{bottom:10px}.viewport{inset:48px 0 44px}}
+
+
+.props{gap:16px}.props .codebody{line-height:1.75}
+.resultbox .resultswitch select{min-width:210px}
+@media(max-height:820px){
+ .detail{padding-bottom:6px}.chart{padding:13px 20px 11px}.plot{margin-top:10px;height:70px}.fbar{padding:10px 0}
+ .sidetitle{margin-bottom:7px}.metricside .sidefoot{padding:11px 12px}
+ .props{gap:11px;padding-bottom:10px}.props .codebody{line-height:1.55;padding:8px 0}.props .field{gap:6px}.outfields{gap:1px;padding-top:10px}.dock-title{min-height:44px}.props .field input{height:32px}
+ .outfields .spread{height:23px}
+ .canvasbar,.canvasfoot{left:14px;right:14px}
+}
+@media(max-width:1130px){
+ .sidehead{padding-left:12px;padding-right:12px}.fields td:nth-child(2) code,.ftype{font-size:12px}
+}
+
+
+@media(max-height:800px) and (min-height:756px){
+ .props .field input{height:30px}.props .codebody{line-height:1.45}.props .codebar{height:31px}.props .outfields .spread{height:21px}
+ .props{padding-top:10px;gap:10px}.dock-title{min-height:42px}
+ .resultbox td{height:28px}
+}
+@media(max-width:1240px){
+ .resultbox .values th,.resultbox .values td{padding:0 8px}
+ .resultbox .values th{font-size:10.5px}
+}
+
+
+
+/* Results */
+.center:not(.fold){grid-template-rows:minmax(0,1fr) 171px}
+.output-list{display:flex;gap:13px;padding:22px 18px}
+.open-output{flex:1;min-width:0;justify-content:flex-start;border:1px solid #303c47;padding:16px;gap:12px;background:#1b2129;text-align:left}
+.open-output:hover{border-color:#478f7d}.open-output .stack{gap:4px}
+.open-output .muted{font-size:12px}
+.resultpage .detail{padding-top:24px;scrollbar-width:thin}
+.resultpage .side{min-height:0;overflow:hidden}
+.resultpage .tree .item>.ico{color:var(--muted)}
+.resultpage .tree .item.on>.ico{color:var(--mint)}
+.runinfo{display:grid;gap:13px;border-top:1px solid var(--edge);padding:20px;font-size:12.5px}
+.runinfo h3{font-weight:500;font-size:13px;margin-bottom:4px}
+.runinfo code{font-size:12.5px}
+.runinfo .dim{margin-top:5px;font-size:12px}
+.run-tabs{border-bottom:1px solid var(--edge);margin:14px 0 21px}
+.run-tabs .tabs{border:0;margin:0;flex:none}
+.resultpage select{width:auto;height:33px;background:#1b2028;font-size:12px;padding:0 9px;border-color:var(--line)}
+.run-tabs .mode button{padding:4px 12px}
+.run-tabs .mode svg{width:15px}
+.tablebar,.tracebar{margin-bottom:14px}.resultpage label.row{gap:8px;white-space:nowrap}
+.series{padding:19px 24px 15px}
+.series .chartcontrols h3{font-size:15px}
+.chartcontrols .rule{margin:0 4px}
+.chartcontrols .icon{width:25px}
+.time-range button{padding:3px 10px}
+.KPI{padding:20px 0 23px;gap:25px}
+.stats{gap:clamp(26px,3.4vw,62px);align-items:flex-end;white-space:nowrap}
+.statnum{color:#ecf1f7;font-size:18px;font-weight:550;line-height:30px;height:30px;font-variant-numeric:tabular-nums;margin-top:4px}
+.latest{font-size:29px;letter-spacing:-.7px;font-weight:600}
+.legend{display:flex;align-items:center;justify-content:flex-end;gap:12px 18px;flex-wrap:wrap;white-space:nowrap;font-size:12px;color:#c3ccda}
+.legend em{display:inline-block;width:21px;border-width:2px 0 0 0}
+.plot-area{height:clamp(195px,28vh,380px);position:relative;margin:5px 56px 33px 55px;cursor:crosshair;touch-action:pan-y}
+.plot-area:focus-visible{outline:1px solid var(--mint)}
+.ygrid,.xgrid,.trace-line,.markline,.cross,.samplePt{position:absolute;pointer-events:none}
+.ygrid,.markline{width:100%;left:0;border-top:1px dashed #313a45}
+.xgrid{height:100%;top:0;border-left:1px dashed #2b333d}
+.ygrid span,.xgrid span,.markline span{position:absolute;font:12px var(--mono);color:#929faf}
+.ygrid span{right:calc(100% + 11px);transform:translateY(-55%)}
+.xgrid span{top:calc(100% + 13px);transform:translateX(-50%)}
+.trace-line{top:0;left:0;width:100%;height:100%;overflow:visible}
+.markline{border-top-color:color-mix(in srgb,var(--ink) 50%,transparent)}
+.markline:after,.samplePt{content:"";position:absolute;right:-4px;margin-top:-5px;width:8px;height:8px;background:var(--ink);border-radius:50%;box-shadow:0 0 0 5px color-mix(in srgb,var(--ink) 17%,transparent)}
+.samplePt{margin:-4px 0 0 -4px;right:auto;box-shadow:0 0 0 2px #0d171c}
+.markline span{color:#0b1e21;background:var(--ink);padding:4px 6px;border-radius:4px;left:calc(100% + 10px);transform:translateY(-55%);font-weight:700}
+.cross{top:0;height:100%;border-left:1px dashed #b7c8d5a3}
+.crossbox{position:absolute;display:grid;gap:9px;left:12px;top:12px;border-radius:8px;background:#1b232ef7;border:1px solid #384654;box-shadow:0 8px 28px #0004;padding:13px 16px;font-size:12px;white-space:nowrap;z-index:2}
+.crossbox .spread{gap:24px}.crossbox code{color:#fff;font-weight:600}
+.crossbox.overleft{left:auto;right:12px}
+.sampleHead{margin:20px 0 12px;min-height:25px}
+.res-table th{height:38px}.res-table th code{font-size:12px;color:#a5b1c1}
+.res-table td{height:42px}
+.res-table tr.point-row{background:#1b342f}
+.res-table td.value code{color:var(--mint)}
+.res-table td:last-child,.res-table th:last-child{width:116px}
+.res-table th .ico,.res-table td .ico{width:14px}
+#pointData .res-table td{height:38px}
+#bigTable .res-table td{height:47px}
+.rangebox{display:flex;align-items:center;gap:13px;margin:12px 0 0;font-size:12px}
+.brush{display:grid;position:relative;flex:1;overflow:hidden;align-items:center;border-radius:4px;background:#11171f;height:36px}
+.brush input,.brush #miniSeries{position:absolute;top:0;left:0;inset:0;width:100%;height:100%}
+.brush input{pointer-events:none;appearance:none;background:transparent;margin:0;padding:0;border:none;box-shadow:none}
+.brush input::-webkit-slider-thumb{pointer-events:auto;appearance:none;width:9px;background:#8db9f6;height:35px;cursor:ew-resize;border-radius:2px}
+.brush input::-moz-range-thumb{pointer-events:auto;width:9px;background:#8db9f6;height:35px;cursor:ew-resize;border-radius:2px}
+.brush svg{height:100%;width:100%}
+.brush .window{position:absolute;inset:0;border:1px solid #6b9ad5;background:#6b9ad51c;box-shadow:0 0 0 2000px #0c121caa}
+.resultpage.larger .series{position:fixed;inset:18px;z-index:10;box-shadow:0 0 0 24px #101319;padding:30px}
+.larger .plot-area{height:calc(100dvh - 320px)}
+.path-card{background-color:#12171e;background-image:radial-gradient(#2a323c 1px,transparent 1px);background-size:20px 20px}
+.lanes{display:grid;padding:13px 0;background:#1a2029;border-bottom:1px solid var(--edge);text-align:center;color:#96a4b8;font-size:12px}
+.pathplot{position:relative;height:clamp(282px,36vh,445px)}
+#lineLinks{width:100%;height:100%;position:absolute;top:0;left:0}
+.line-node{position:absolute;transform:translate(-50%,-50%);flex-direction:column;gap:10px;align-items:flex-start;justify-content:center;background:#1b222c;border:1px solid #3d4a58;border-radius:9px;height:79px;padding:10px 13px;box-shadow:0 5px 16px #0002}
+.line-node:hover{background:#242d37}
+.line-node .flex{width:100%;gap:8px}.line-node .tile{width:25px;height:25px;border-radius:6px}
+.line-node strong{font-size:13px}
+.line-node small{margin-left:auto;font-size:11px}
+.line-node code{font-size:12px;max-width:100%}
+.line-node.sink{background:#172c2b;border-color:#345d54}
+.line-node.selected{border-color:var(--mint);box-shadow:0 0 0 3px #56ddbc1f}
+.trace-detail{display:grid;grid-template-columns:36% minmax(0,1fr);align-items:stretch}
+.trace-detail table{height:100%}.trace-detail td,.trace-detail th{height:40px}.trace-detail td:last-child code{color:var(--mint)}
+.trace-summary{padding:20px 23px;display:grid;align-content:center;gap:5px;border-right:1px solid var(--edge)}
+.trace-summary strong{font-size:21px;overflow-wrap:anywhere}
+#traceField{font-family:var(--mono)}
+@media(max-width:1340px){
+ .line-node{padding:10px}.line-node .flex{gap:6px}.line-node .tile{width:22px;height:22px}.line-node code{font-size:11px}
+ .resultpage .detail{padding-left:23px;padding-right:23px}
+ .run-tabs .tabs{gap:18px}.series{padding:14px 18px 12px}
+ .res-table td,.res-table th{padding:0 11px}
+ .open-output{padding:15px 11px}.open-output .tile{display:none}.open-output .muted{font-size:11px}
+ .stats{gap:26px}.chartcontrols .muted code{font-size:12px}
+}
+@media(max-height:865px){
+ .resultpage .detail{padding-top:17px;padding-bottom:14px}
+ .run-tabs{margin:9px 0 15px}.run-tabs .tabs{height:45px}
+ .series{padding:14px 20px 9px}.KPI{padding:12px 0 14px}
+ .plot-area{height:clamp(170px,24vh,207px)}
+ .sampleHead{margin:14px 0 9px}
+ .rangebox{margin-top:4px}
+ .res-table th,#pointData .res-table td{height:33px}
+ #bigTable .res-table td{height:39px}
+ .runinfo{gap:10px}.pathplot{height:275px}.line-node{height:72px;gap:8px}
+ .center:not(.fold){grid-template-rows:minmax(0,1fr) 148px}
+ .output-list{padding:15px}.open-output{padding-top:12px;padding-bottom:12px}
+}
+@media(max-width:1160px){
+ .resultpage .detail{padding:15px}.run-tabs .tabs{gap:12px}.run-tabs .tabs button{font-size:12px}
+ .chartcontrols .rule,.chartcontrols span.muted,.open-output .row.mint{display:none}
+ .line-node .tile{display:none}.line-node{padding:7px}.line-node strong{font-size:12px}.line-node .flex{gap:3px}
+ .resultpage select{max-width:200px}.run-tabs .actions{gap:5px}.run-tabs .mode button{padding:4px 7px}
+ .KPI .legend{max-width:200px;gap:6px}
+}
+
+
+.line-node code.truncate{white-space:normal;text-align:left;overflow-wrap:anywhere;line-height:1.3;overflow:visible;word-break:normal}
+.line-node{gap:6px;padding:7px 11px}
+.line-node.sink code{color:#9ccabb}
+@media(max-width:1340px){.line-node{padding:7px 8px}.line-node code.truncate{font-size:11.5px}}
+@media(max-width:1170px){.line-node code.truncate{font-size:10.5px}.line-node .flex{gap:3px}.tracebar .rule,.tracebar .bare{display:none}}
+@media(max-height:800px){.line-node{padding:6px 8px;gap:5px}.line-node code.truncate{font-size:11.5px}}
+
+
+</style>
+</head>
+<body>
+<!--
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+- - -
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+-->
+<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true"><symbol id="i-activity" viewBox="0 0 24 24">
+  <path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" />
+</symbol>
+<symbol id="i-arrow-left" viewBox="0 0 24 24">
+  <path d="m12 19-7-7 7-7" />
+  <path d="M19 12H5" />
+</symbol>
+<symbol id="i-arrow-right" viewBox="0 0 24 24">
+  <path d="M5 12h14" />
+  <path d="m12 5 7 7-7 7" />
+</symbol>
+<symbol id="i-arrow-up-right" viewBox="0 0 24 24">
+  <path d="M7 7h10v10" />
+  <path d="M7 17 17 7" />
+</symbol>
+<symbol id="i-book-open" viewBox="0 0 24 24">
+  <path d="M12 5v16" />
+  <path d="M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z" />
+</symbol>
+<symbol id="i-cable" viewBox="0 0 24 24">
+  <path d="M17 19a1 1 0 0 1-1-1v-2a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2a1 1 0 0 1-1 1z" />
+  <path d="M17 21v-2" />
+  <path d="M19 14V6.5a1 1 0 0 0-7 0v11a1 1 0 0 1-7 0V10" />
+  <path d="M21 21v-2" />
+  <path d="M3 5V3" />
+  <path d="M4 10a2 2 0 0 1-2-2V6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2a2 2 0 0 1-2 2z" />
+  <path d="M7 5V3" />
+</symbol>
+<symbol id="i-calendar" viewBox="0 0 24 24">
+  <path d="M8 2v3" />
+  <path d="M16 2v3" />
+  <rect x="3" y="3" width="18" height="18" rx="2" />
+  <path d="M3 9h18" />
+</symbol>
+<symbol id="i-chart-no-axes-combined" viewBox="0 0 24 24">
+  <path d="M12 16v5" />
+  <path d="M16 14.639V21" />
+  <path d="M20 10.656V21" />
+  <path d="m22 3-8.646 8.646a.5.5 0 0 1-.708 0L9.354 8.354a.5.5 0 0 0-.707 0L2 15" />
+  <path d="M4 18.463V21" />
+  <path d="M8 14.656V21" />
+</symbol>
+<symbol id="i-check-check" viewBox="0 0 24 24">
+  <path d="M18 6 7 17l-5-5" />
+  <path d="m22 10-7.5 7.5L13 16" />
+</symbol>
+<symbol id="i-check" viewBox="0 0 24 24">
+  <path d="M20 6 9 17l-5-5" />
+</symbol>
+<symbol id="i-chevron-down" viewBox="0 0 24 24">
+  <path d="m6 9 6 6 6-6" />
+</symbol>
+<symbol id="i-chevron-right" viewBox="0 0 24 24">
+  <path d="m9 18 6-6-6-6" />
+</symbol>
+<symbol id="i-chevron-up" viewBox="0 0 24 24">
+  <path d="m18 15-6-6-6 6" />
+</symbol>
+<symbol id="i-circle-check" viewBox="0 0 24 24">
+  <circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" />
+</symbol>
+<symbol id="i-circle-dashed" viewBox="0 0 24 24">
+  <path d="M10.1 2.182a10 10 0 0 1 3.8 0" />
+  <path d="M13.9 21.818a10 10 0 0 1-3.8 0" />
+  <path d="M17.609 3.721a10 10 0 0 1 2.69 2.7" />
+  <path d="M2.182 13.9a10 10 0 0 1 0-3.8" />
+  <path d="M20.279 17.609a10 10 0 0 1-2.7 2.69" />
+  <path d="M21.818 10.1a10 10 0 0 1 0 3.8" />
+  <path d="M3.721 6.391a10 10 0 0 1 2.7-2.69" />
+  <path d="M6.391 20.279a10 10 0 0 1-2.69-2.7" />
+</symbol>
+<symbol id="i-clock-3" viewBox="0 0 24 24">
+  <circle cx="12" cy="12" r="10" />
+  <path d="M12 6v6h4" />
+</symbol>
+<symbol id="i-code-xml" viewBox="0 0 24 24">
+  <path d="m18 16 4-4-4-4" />
+  <path d="m6 8-4 4 4 4" />
+  <path d="m14.5 4-5 16" />
+</symbol>
+<symbol id="i-code" viewBox="0 0 24 24">
+  <path d="m16 18 6-6-6-6" />
+  <path d="m8 6-6 6 6 6" />
+</symbol>
+<symbol id="i-columns-3" viewBox="0 0 24 24">
+  <rect width="18" height="18" x="3" y="3" rx="2" />
+  <path d="M9 3v18" />
+  <path d="M15 3v18" />
+</symbol>
+<symbol id="i-copy" viewBox="0 0 24 24">
+  <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+  <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+</symbol>
+<symbol id="i-database" viewBox="0 0 24 24">
+  <ellipse cx="12" cy="5" rx="9" ry="3" />
+  <path d="M3 5v14a9 3 0 0 0 18 0V5" />
+  <path d="M3 12a9 3 0 0 0 18 0" />
+</symbol>
+<symbol id="i-dot" viewBox="0 0 24 24">
+  <circle cx="12" cy="12" r="1" />
+</symbol>
+<symbol id="i-edit" viewBox="0 0 24 24">
+  <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+  <path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z" />
+</symbol>
+<symbol id="i-expand" viewBox="0 0 24 24">
+  <path d="m15 15 6 6" />
+  <path d="m15 9 6-6" />
+  <path d="M21 16v5h-5" />
+  <path d="M21 8V3h-5" />
+  <path d="M3 16v5h5" />
+  <path d="m3 21 6-6" />
+  <path d="M3 8V3h5" />
+  <path d="M9 9 3 3" />
+</symbol>
+<symbol id="i-eye" viewBox="0 0 24 24">
+  <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
+  <circle cx="12" cy="12" r="3" />
+</symbol>
+<symbol id="i-file-code" viewBox="0 0 24 24">
+  <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" />
+  <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+  <path d="M10 12.5 8 15l2 2.5" />
+  <path d="m14 12.5 2 2.5-2 2.5" />
+</symbol>
+<symbol id="i-file-output" viewBox="0 0 24 24">
+  <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+  <path d="M4 9.344V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2H6a2 2 0 0 1-1.821-1.172" />
+  <path d="m7 12-3 3" />
+  <path d="m7 18-3-3h8" />
+</symbol>
+<symbol id="i-file-text" viewBox="0 0 24 24">
+  <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" />
+  <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+  <path d="M10 9H8" />
+  <path d="M16 13H8" />
+  <path d="M16 17H8" />
+</symbol>
+<symbol id="i-file" viewBox="0 0 24 24">
+  <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" />
+  <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+</symbol>
+<symbol id="i-funnel" viewBox="0 0 24 24">
+  <path d="M10 20a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341L21.74 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14z" />
+</symbol>
+<symbol id="i-git-merge" viewBox="0 0 24 24">
+  <circle cx="18" cy="18" r="3" />
+  <circle cx="6" cy="6" r="3" />
+  <path d="M6 21V9a9 9 0 0 0 9 9" />
+</symbol>
+<symbol id="i-grid" viewBox="0 0 24 24">
+  <rect width="18" height="18" x="3" y="3" rx="2" />
+  <path d="M3 9h18" />
+  <path d="M3 15h18" />
+  <path d="M9 3v18" />
+  <path d="M15 3v18" />
+</symbol>
+<symbol id="i-group" viewBox="0 0 24 24">
+  <path d="M3 7V5c0-1.1.9-2 2-2h2" />
+  <path d="M17 3h2c1.1 0 2 .9 2 2v2" />
+  <path d="M21 17v2c0 1.1-.9 2-2 2h-2" />
+  <path d="M7 21H5c-1.1 0-2-.9-2-2v-2" />
+  <rect width="7" height="5" x="7" y="7" rx="1" />
+  <rect width="7" height="5" x="10" y="12" rx="1" />
+</symbol>
+<symbol id="i-hash" viewBox="0 0 24 24">
+  <line x1="4" x2="20" y1="9" y2="9" />
+  <line x1="4" x2="20" y1="15" y2="15" />
+  <line x1="10" x2="8" y1="3" y2="21" />
+  <line x1="16" x2="14" y1="3" y2="21" />
+</symbol>
+<symbol id="i-history" viewBox="0 0 24 24">
+  <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+  <path d="M3 3v5h5" />
+  <path d="M12 7v5l4 2" />
+</symbol>
+<symbol id="i-info" viewBox="0 0 24 24">
+  <circle cx="12" cy="12" r="10" />
+  <path d="M12 16v-4" />
+  <path d="M12 8h.01" />
+</symbol>
+<symbol id="i-key-round" viewBox="0 0 24 24">
+  <path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" />
+  <circle cx="16.5" cy="7.5" r=".5" fill="currentColor" />
+</symbol>
+<symbol id="i-layers" viewBox="0 0 24 24">
+  <path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" />
+  <path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" />
+  <path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" />
+</symbol>
+<symbol id="i-layout-dashboard" viewBox="0 0 24 24">
+  <rect width="7" height="9" x="3" y="3" rx="1" />
+  <rect width="7" height="5" x="14" y="3" rx="1" />
+  <rect width="7" height="9" x="14" y="12" rx="1" />
+  <rect width="7" height="5" x="3" y="16" rx="1" />
+</symbol>
+<symbol id="i-layout" viewBox="0 0 24 24">
+  <rect width="18" height="18" x="3" y="3" rx="2" />
+  <path d="M3 9h18" />
+  <path d="M9 21V9" />
+</symbol>
+<symbol id="i-library" viewBox="0 0 24 24">
+  <path d="m16 6 4 14" />
+  <path d="M12 6v14" />
+  <path d="M8 8v12" />
+  <path d="M4 4v16" />
+</symbol>
+<symbol id="i-list-ordered" viewBox="0 0 24 24">
+  <path d="M11 5h10" />
+  <path d="M11 12h10" />
+  <path d="M11 19h10" />
+  <path d="M4 4h1v5" />
+  <path d="M4 9h2" />
+  <path d="M6.5 20H3.4c0-1 2.6-1.925 2.6-3.5a1.5 1.5 0 0 0-2.6-1.02" />
+</symbol>
+<symbol id="i-locate" viewBox="0 0 24 24">
+  <line x1="2" x2="5" y1="12" y2="12" />
+  <line x1="19" x2="22" y1="12" y2="12" />
+  <line x1="12" x2="12" y1="2" y2="5" />
+  <line x1="12" x2="12" y1="19" y2="22" />
+  <circle cx="12" cy="12" r="7" />
+</symbol>
+<symbol id="i-maximize" viewBox="0 0 24 24">
+  <path d="M8 3H5a2 2 0 0 0-2 2v3" />
+  <path d="M21 8V5a2 2 0 0 0-2-2h-3" />
+  <path d="M3 16v3a2 2 0 0 0 2 2h3" />
+  <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
+</symbol>
+<symbol id="i-minimize" viewBox="0 0 24 24">
+  <path d="M8 3v3a2 2 0 0 1-2 2H3" />
+  <path d="M21 8h-3a2 2 0 0 1-2-2V3" />
+  <path d="M3 16h3a2 2 0 0 1 2 2v3" />
+  <path d="M16 21v-3a2 2 0 0 1 2-2h3" />
+</symbol>
+<symbol id="i-minus" viewBox="0 0 24 24">
+  <path d="M5 12h14" />
+</symbol>
+<symbol id="i-panel-right-close" viewBox="0 0 24 24">
+  <rect width="18" height="18" x="3" y="3" rx="2" />
+  <path d="M15 3v18" />
+  <path d="m8 9 3 3-3 3" />
+</symbol>
+<symbol id="i-panel-right-open" viewBox="0 0 24 24">
+  <rect width="18" height="18" x="3" y="3" rx="2" />
+  <path d="M15 3v18" />
+  <path d="m10 15-3-3 3-3" />
+</symbol>
+<symbol id="i-pencil" viewBox="0 0 24 24">
+  <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
+  <path d="m15 5 4 4" />
+</symbol>
+<symbol id="i-play" viewBox="0 0 24 24">
+  <path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" />
+</symbol>
+<symbol id="i-plus" viewBox="0 0 24 24">
+  <path d="M5 12h14" />
+  <path d="M12 5v14" />
+</symbol>
+<symbol id="i-quote" viewBox="0 0 24 24">
+  <path d="M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z" />
+  <path d="M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z" />
+</symbol>
+<symbol id="i-radio" viewBox="0 0 24 24">
+  <path d="M16.247 7.761a6 6 0 0 1 0 8.478" />
+  <path d="M19.075 4.933a10 10 0 0 1 0 14.134" />
+  <path d="M4.925 19.067a10 10 0 0 1 0-14.134" />
+  <path d="M7.753 16.239a6 6 0 0 1 0-8.478" />
+  <circle cx="12" cy="12" r="2" />
+</symbol>
+<symbol id="i-rows" viewBox="0 0 24 24">
+  <rect width="18" height="18" x="3" y="3" rx="2" />
+  <path d="M3 12h18" />
+</symbol>
+<symbol id="i-save" viewBox="0 0 24 24">
+  <path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" />
+  <path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7" />
+  <path d="M7 3v4a1 1 0 0 0 1 1h7" />
+</symbol>
+<symbol id="i-scan" viewBox="0 0 24 24">
+  <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+  <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+  <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+  <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+</symbol>
+<symbol id="i-scroll" viewBox="0 0 24 24">
+  <path d="M19 17V5a2 2 0 0 0-2-2H4" />
+  <path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3" />
+</symbol>
+<symbol id="i-search" viewBox="0 0 24 24">
+  <path d="m21 21-4.34-4.34" />
+  <circle cx="11" cy="11" r="8" />
+</symbol>
+<symbol id="i-settings-2" viewBox="0 0 24 24">
+  <path d="M14 17H5" />
+  <path d="M19 7h-9" />
+  <circle cx="17" cy="17" r="3" />
+  <circle cx="7" cy="7" r="3" />
+</symbol>
+<symbol id="i-sigma" viewBox="0 0 24 24">
+  <path d="M18 7V5a1 1 0 0 0-1-1H6.5a.5.5 0 0 0-.4.8l4.5 6a2 2 0 0 1 0 2.4l-4.5 6a.5.5 0 0 0 .4.8H17a1 1 0 0 0 1-1v-2" />
+</symbol>
+<symbol id="i-square-function" viewBox="0 0 24 24">
+  <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+  <path d="M9 17c2 0 2.8-1 2.8-2.8V10c0-2 1-3.3 3.2-3" />
+  <path d="M9 11.2h5.7" />
+</symbol>
+<symbol id="i-square-pen" viewBox="0 0 24 24">
+  <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+  <path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z" />
+</symbol>
+<symbol id="i-square" viewBox="0 0 24 24">
+  <rect width="18" height="18" x="3" y="3" rx="2" />
+</symbol>
+<symbol id="i-table-2" viewBox="0 0 24 24">
+  <path d="M3 9h18" />
+  <path d="M9 3v18" />
+  <rect x="3" y="3" width="18" height="18" rx="2" />
+</symbol>
+<symbol id="i-table" viewBox="0 0 24 24">
+  <path d="M12 3v18" />
+  <rect width="18" height="18" x="3" y="3" rx="2" />
+  <path d="M3 9h18" />
+  <path d="M3 15h18" />
+</symbol>
+<symbol id="i-tag" viewBox="0 0 24 24">
+  <path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z" />
+  <circle cx="7.5" cy="7.5" r=".5" fill="currentColor" />
+</symbol>
+<symbol id="i-text" viewBox="0 0 24 24">
+  <path d="M21 5H3" />
+  <path d="M15 12H3" />
+  <path d="M17 19H3" />
+</symbol>
+<symbol id="i-timer" viewBox="0 0 24 24">
+  <line x1="10" x2="14" y1="2" y2="2" />
+  <line x1="12" x2="15" y1="14" y2="11" />
+  <circle cx="12" cy="14" r="8" />
+</symbol>
+<symbol id="i-toggle-left" viewBox="0 0 24 24">
+  <circle cx="9" cy="12" r="3" />
+  <rect width="20" height="14" x="2" y="5" rx="7" />
+</symbol>
+<symbol id="i-trash-2" viewBox="0 0 24 24">
+  <path d="M10 11v6" />
+  <path d="M14 11v6" />
+  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+  <path d="M3 6h18" />
+  <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+</symbol>
+<symbol id="i-triangle-alert" viewBox="0 0 24 24">
+  <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+  <path d="M12 9v4" />
+  <path d="M12 17h.01" />
+</symbol>
+<symbol id="i-type" viewBox="0 0 24 24">
+  <path d="M12 4v16" />
+  <path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2" />
+  <path d="M9 20h6" />
+</symbol>
+<symbol id="i-workflow" viewBox="0 0 24 24">
+  <rect width="8" height="8" x="3" y="3" rx="2" />
+  <path d="M7 11v4a2 2 0 0 0 2 2h4" />
+  <rect width="8" height="8" x="13" y="13" rx="2" />
+</symbol>
+<symbol id="i-x" viewBox="0 0 24 24">
+  <path d="M18 6 6 18" />
+  <path d="m6 6 12 12" />
+</symbol>
+<symbol id="i-chart-spline" viewBox="0 0 24 24">
+  <path d="M3 3v16a2 2 0 0 0 2 2h16" />
+  <path d="M7 16c.5-2 1.5-7 4-7 2 0 2 3 4 3 2.5 0 4.5-5 5-7" />
+</symbol>
+<symbol id="i-pause" viewBox="0 0 24 24">
+  <rect x="14" y="3" width="5" height="18" rx="1" />
+  <rect x="5" y="3" width="5" height="18" rx="1" />
+</symbol>
+<symbol id="i-download" viewBox="0 0 24 24">
+  <path d="M12 15V3" />
+  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+  <path d="m7 10 5 5 5-5" />
+</symbol>
+<symbol id="i-chart-line" viewBox="0 0 24 24">
+  <path d="M3 3v16a2 2 0 0 0 2 2h16" />
+  <path d="m19 9-5 5-4-4-3 3" />
+</symbol>
+<symbol id="i-git-fork" viewBox="0 0 24 24">
+  <circle cx="12" cy="18" r="3" />
+  <circle cx="6" cy="6" r="3" />
+  <circle cx="18" cy="6" r="3" />
+  <path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9" />
+  <path d="M12 12v3" />
+</symbol>
+<symbol id="i-arrow-down" viewBox="0 0 24 24">
+  <path d="M12 5v14" />
+  <path d="m19 12-7 7-7-7" />
+</symbol>
+<symbol id="i-arrow-up" viewBox="0 0 24 24">
+  <path d="m5 12 7-7 7 7" />
+  <path d="M12 19V5" />
+</symbol>
+<symbol id="i-crosshair" viewBox="0 0 24 24">
+  <circle cx="12" cy="12" r="10" />
+  <line x1="22" x2="18" y1="12" y2="12" />
+  <line x1="6" x2="2" y1="12" y2="12" />
+  <line x1="12" x2="12" y1="6" y2="2" />
+  <line x1="12" x2="12" y1="22" y2="18" />
+</symbol>
+<symbol id="i-chevron-left" viewBox="0 0 24 24">
+  <path d="m15 18-6-6 6-6" />
+</symbol>
+</svg>
+<div id="app"></div>
+<dialog id="modal" aria-labelledby="modalTitle"></dialog>
+<div role="status" id="toast"></div>
+<script>
+'use strict'
+const $ = (s,scope=document)=>scope.querySelector(s)
+const $$ = (s,scope=document)=>Array.from(scope.querySelectorAll(s))
+const esc = (s='')=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
+function i(name,size=16,cl=''){
+  return name?`<svg width="${size}" height="${size}" class="ico ${cl}" aria-hidden="true"><use href="#i-${name}"/></svg>`:''
+}
+const tile=(name,color,size=17)=>`<span class="tile ${color}">${i(name,size)}</span>`
+const button=(text,action,icon='',cl='btn',title='')=>`<button type="button" class="${cl}" data-act="${esc(action)}" ${title?`title="${esc(title)}" aria-label="${esc(title)}"`:''}>${i(icon,cl.includes('small')?14:16)}${text}</button>`
+const icon=(img,act,title)=>button('',act,img,'icon',title)
+const tag=(str,cl='tag')=>`<span class="${cl}">${str}</span>`
+const tabs=(arr,active,action)=>`<div class="tabs">${arr.map((a,j)=>button(a,action+':'+j,'',j===active?'on':'')).join('')}</div>`
+const status=txt=>tag('<span class="dot"></span>'+txt,'chip')
+const kv=(key,value)=>`<div class="spread"><span class="muted">${key}</span>${value}</div>`
+const options=(arr,value)=>arr.map(k=>`<option ${k===value?'selected':''}>${esc(k)}</option>`).join('')
+const select=(arr,v,att='')=>`<select ${att}>${options(arr,v)}</select>`
+const table=(headers,rows,cl='')=>`<table class="${cl}"><thead><tr>${headers.map(t=>`<th>${t}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>'<tr>'+r.map(c=>`<td>${c}</td>`).join('')+'</tr>').join('')}</tbody></table>`
+const groups={stream:['流式数据','radio'],table:['数据表','table-2'],file:['文件','file-text']}
+const roles=['普通字段','关联键','事件时间','序列号']
+const types=['string','int64','timestamp[us, UTC]','float64','bool','date32','int32']
+const identity=[['contract',0,1,'ALPHA','合约代码'],['event_time',2,2,'09:00:04.000','行情发生时间'],['sequence',1,3,7,'同一时间内的事件顺序']]
+const quoteFields=[...identity,['price_cents',1,0,1150,'最新价（分）'],['contract_multiplier',1,0,10,'合约乘数']]
+const tradeFields=[identity[0],['event_time',2,2,'09:00:04.000','成交时间'],['sequence',1,3,5,'同一时间内的成交顺序'],['quantity_delta',1,0,-1,'成交手数（带方向）']]
+const posFields=[['contract',0,1,'ALPHA','合约代码'],['initial_position',1,0,3,'期初持仓手数']]
+const parseFields=rows=>rows.map(([name,t,r,sample,desc,nullable=false])=>({name,type:types[t],role:roles[r],sample,desc,nullable}))
+const inputs=[
+ ['实时行情','market_quotes','stream',3,'Kafka','market.quotes',quoteFields],
+ ['成交流水','trade_flows','stream',2,'Kafka','trade.flows',tradeFields],
+ ['委托事件','order_events','stream',1,'Kafka','orders.events',[['order_id',0,1,'A912','委托单号'],identity[0],['event_time',2,2,'09:00:04.000','委托时间'],['quantity',1,0,2,'委托手数']]],
+ ['期初持仓','initial_positions','table',1,'内联数据表','initial_positions',posFields],
+ ['合约信息','contracts','table',2,'内联数据表','contracts',[identity[0],quoteFields[4],['name',0,0,'主力合约','合约名称',true]]],
+ ['交易日历','calendar','table',1,'内联数据表','calendar',[['date',5,1,'2026-12-11','交易日期'],['is_open',4,0,'true','是否开市']]],
+ ['历史行情','quote_history','file',2,'Parquet','./data/history.parquet',quoteFields],
+ ['策略参数','parameters','file',1,'CSV','./data/params.csv',[['strategy_id',0,1,'S001','策略标识'],['coefficient',3,0,'0.25','策略系数']]]
+].map(([name,key,kind,v,format,path,fields],id)=>({id,name,key,kind,v,format,path,fields:parseFields(fields),delay:2}))
+const quoteRows=[['ALPHA','09:00:04.000',7,1150,10],['BETA','09:00:04.000',8,1300,10],['ALPHA','09:00:03.000',5,1200,10],['BETA','09:00:03.000',6,1200,10],['ALPHA','09:00:02.000',3,1100,10],['BETA','09:00:02.000',4,1150,10],['ALPHA','09:00:01.000',1,1000,10],['BETA','09:00:01.000',2,1250,10]]
+const tradeRows=[['ALPHA','09:00:04.000',5,-1],['BETA','09:00:04.000',6,2],['BETA','09:00:02.000',4,-1],['ALPHA','09:00:01.000',1,2]]
+const positionRows=[['ALPHA',3],['BETA',-2]]
+const versions={}
+const versionOf=(id,v)=>versions[id+'@'+v]||inputs[id]
+inputs.forEach(s=>versions[s.id+'@'+s.v]=structuredClone(s))
+function labRoute(){
+ const hash=location.hash.slice(1)
+ if(!hash&&location.pathname.endsWith('/calc-flow-results.html'))return 'results'
+ return ['metric','results'].includes(hash)?hash:'data'
+}
+const state={page:labRoute(),src:0,tab:0,preview:0,period:5,search:'',collapsed:new Set(),expanded:new Set([0]),metric:0,lang:0,sel:'sql',result:0,output:0,zoom:1,wide:false,dock:true,fold:false}
+const src=()=>inputs[state.src]
+const dialog=$('#modal')
+let notifyTimer, editing=null
+function toast(text){
+ const el=$('#toast')
+ el.textContent=text;el.classList.add('show')
+ clearTimeout(notifyTimer);notifyTimer=setTimeout(()=>el.classList.remove('show'),2600)
+}
+function modal(title,body,footer='',cl=''){
+ dialog.className=cl
+ dialog.innerHTML=`<header class="spread"><h2 id="modalTitle">${title}</h2>${icon('x','close','关闭')}</header><section class="modalbody scroll">${body}</section>${footer?`<footer class="spread"><small role="alert" id="err" class="error"></small><div class="actions">${footer}</div></footer>`:''}`
+ if(!dialog.open)dialog.showModal()
+}
+function closeDialog(){dialog.close();editing=null}
+function err(msg){$('#err').textContent=msg}
+const logo=`<svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#64e5bf"/><g stroke="#102b26" stroke-width="2.1"><path d="M10 10l11 5-10 6"/><circle cx="8.5" cy="9" r="2.4" fill="#64e5bf"/><circle cx="22.5" cy="15" r="2.4" fill="#64e5bf"/><circle cx="9.5" cy="22.5" r="2.4" fill="#64e5bf"/></g></svg>`
+function shell(){
+ return `<header class="topbar"><div class="brand">${logo}<span>Calc Flow <span class="studio">Studio</span></span></div><div class="rule"></div>
+ <nav>${button('数据','page:data','database',state.page==='data'?'on':'')}${button('计算','page:metric','workflow',state.page==='metric'?'on':'')}${button('输出','page:results','chart-spline',state.page==='results'?'on':'')}</nav>
+ <div class="tools flex"><div class="row"><span class="dot"></span>本地工作区</div><div class="rule"></div>${button('使用指南','guide','book-open','bare')}</div></header>`
+}
+function paint(){
+ $('#app').innerHTML=shell()+(state.page==='results'?resultsLab():state.page==='data'?dataLab():metricLab())
+ if(state.page==='metric')sizeGraph()
+ if(state.page==='results')drawResult()
+ document.title=(state.page==='results'?'输出':state.page==='data'?'数据':'计算')+' · Calc Flow Studio'
+}
+function go(page){
+ res.hover=false;state.page=page;location.hash=page;paint()
+}
+window.addEventListener('hashchange',()=>{state.page=labRoute();paint()})
+
+
+function sideTree(){
+ const search=state.search.trim().toLowerCase()
+ const visible=inputs.filter(s=>[s.name,s.key,s.path].some(v=>v.toLowerCase().includes(search)))
+ return Object.entries(groups).map(([kind,[name,img]])=>{
+   const list=visible.filter(s=>s.kind===kind)
+   const fold=!search&&state.collapsed.has(kind)
+   return list.length?`<div class="group">${button(esc(name)+tag(list.length,'num'),'fold:'+kind,fold?'chevron-right':'chevron-down','grouphead')}
+   ${fold?'':list.map(s=>button(`<span class="truncate">${esc(s.name)}</span>${s.kind==='stream'?'<span class="dot"></span>':s.kind==='file'?'<small class="dim" style="margin-left:auto">'+esc(s.format)+'</small>':''}`,'src:'+s.id,groups[kind][1],`item ${s.id===state.src?'on':''}`)).join('')}</div>`:''
+ }).join('')||'<div class="empty">没有匹配的数据源</div>'
+}
+function typeView(type,compact=false){
+ const [ic,c]=type==='string'?['type','blue']:type.startsWith('time')||type==='date32'?['clock-3','gold']:type==='bool'?['toggle-left','violet']:['hash','mint']
+ return `<span class="ftype ${c}">${i(ic,15)}${esc(compact?type.split('[')[0]:type)}</span>`
+}
+function roleView(role){
+ if(role===roles[0])return '<span class="dim">—</span>'
+ const [ic,c]=role===roles[1]?['key-round','violet']:role===roles[2]?['timer','gold']:['list-ordered','blue']
+ return tag(i(ic,13)+esc(role),'role '+c)
+}
+function monitor(s){
+ if(s.kind!=='stream'){
+  return `<div class="card staticmeta">${[['数据类型',groups[s.kind][0]],['存储格式',s.format],['字段数',s.fields.length],['来源',s.path]].map(([k,v])=>`<div class="stack"><small class="muted">${k}</small><code>${esc(v)}</code></div>`).join('')}</div>`
+ }
+ const count=149,values=[],scale=[1,.46,.78][s.id]||.75
+ let seed=345+state.period+s.id
+ function random(){seed=(seed*16807)%2147483647;return seed/2147483647}
+ const keys=[34,37,44,40,57,50,52,32,39,32,53,55,47,60,72,49,45,28,33,35,38,46,45,64,68,56,61,73,76,59,54]
+ for(let j=0;j<=count;j++){
+  const a=Math.floor(j/5),b=(j%5)/5
+  values.push(Math.round((keys[a]*(1-b)+keys[a+1]*b+(random()-.5)*17+(random()-.5)*8)*16*scale+360*scale))
+ }
+ values[count]=Math.round(1248*scale)
+ const pts=values.map((v,j)=>[j/count*1000,112-v/(16*scale)])
+ const d=pts.map(([x,y],j)=>(j?'L':'M')+x.toFixed(1)+' '+y.toFixed(1)).join(' ')
+ const last=pts[count][1],unit=state.period/5
+ const times=[5,4,3,2,1,0].map(x=>new Date((9*3600-x*unit*60)*1000).toISOString().slice(11,16))
+ const time=s.fields.find(f=>f.role===roles[2])?.name||'未指定'
+ return `<div class="card monitor">
+  <div class="chart"><div class="spread"><div class="charttop"><span class="muted">接入速率</span><strong class="big">${values.at(-1).toLocaleString('en-US')}</strong><span class="muted sm">条 / 秒</span></div>
+  <select id="period" aria-label="选择时间范围">${[5,15,30].map(x=>`<option value="${x}" ${x===state.period?'selected':''}>近 ${x} 分钟</option>`).join('')}</select></div>
+  <div class="plot" data-values="${values.join(',')}" data-scale="${scale}">
+  <svg width="100%" height="100%" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-label="接入速率随时间的变化">
+  <defs><linearGradient id="area" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#41eabc" stop-opacity=".3"/><stop offset="1" stop-color="#41eabc" stop-opacity=".015"/></linearGradient></defs>
+  ${[5,35,65,95].map(y=>`<path d="M0 ${y}H1000" stroke="#37404b" stroke-width=".7" stroke-dasharray="4 6"/>`).join('')}
+  <path d="${d}V100H0Z" fill="url(#area)"/><path d="${d}" fill="none" stroke="#57e4bb" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>
+  <span class="dot endpoint" style="top:${last}%"></span><div class="tooltip"></div></div>
+  <div class="axis">${times.map(t=>'<span>'+t+'</span>').join('')}</div></div>
+  <div class="meta">${kv('连接器',`<span class="row text">${i('cable',15,'muted')}${esc(s.format)}</span>`)}${kv(s.format==='Kafka'?'Topic':'来源','<code>'+esc(s.path)+'</code>')}${kv('事件时间','<code>'+esc(time)+'</code>')}${kv('水位线',`<span class="text">延迟 ${s.delay} 秒</span>`)}</div>
+ </div>`
+}
+function sampleRows(s){return s.rows||({0:quoteRows,1:tradeRows,3:positionRows,6:quoteRows})[s.id]||[s.fields.map(f=>f.sample)]}
+function samples(s){
+ const data=sampleRows(s)
+ return table(s.fields.map(f=>esc(f.name)),data.map(r=>s.fields.map((f,j)=>`<code>${esc(r[j]??f.sample??'—')}</code>`)))
+}
+function overview(s){
+ return `${monitor(s)}
+ <div class="spread schema-head">${tabs([`字段结构 ${tag(s.fields.length,'num')}`,'样例数据'],state.preview,'preview')}
+ <div class="row">${button('编辑 Schema','schema','square-pen','btn small')}</div></div>
+ <div class="card scroll">${state.preview?samples(s):table(['#','字段名','数据类型','允许空值','字段角色','样例值','说明'],s.fields.map((f,j)=>[
+  String(j+1).padStart(2,'0'),`<code>${esc(f.name)}</code>`,typeView(f.type),f.nullable?'是':'<span class="muted">否</span>',roleView(f.role),`<code>${esc(f.sample)}</code>`,esc(f.desc)||'—'
+ ]),'fields')}</div>
+ <div class="spread fbar"><span class="row">${i('circle-check',15,'mint')}Schema 校验通过</span>${state.preview?'<span>仅展示本地样本</span>':button(`查看样例数据 ${i('arrow-right',13)}`,'preview:1','','sm muted')}</div>`
+}
+function dataContents(s,refs){
+ if(state.tab===0)return overview(s)
+ if(state.tab===1){
+  const list=[['接入类型',groups[s.kind][0]],['数据源标识',s.key],['连接方式',s.format],[s.kind==='stream'&&s.format==='Kafka'?'Topic':'数据位置',s.path]]
+  if(s.kind==='table'&&s.format==='已有库表')list.push(['数据库连接',s.database])
+  if(s.kind==='file')list.push(['读取方式',s.access||'批量读取'])
+  if(s.kind==='stream')list.push(['消息格式',s.encoding||'JSON'])
+  if(s.kind==='stream')list.push(['事件时间',s.fields.find(f=>f.role===roles[2])?.name||'未指定'],['水位线延迟',s.delay+' 秒'])
+  return `<div class="stack"><h2>接入配置</h2><div class="card">${table(['参数','当前版本 · v'+s.v],list.map(([k,v])=>[k,'<code>'+esc(v)+'</code>']))}</div>${overview(s).split('<div class="spread schema-head">')[0]}</div>`
+ }
+ if(state.tab===2)return refs.length?`<div class="card">${table(['指标名称','计算模式','引用版本','版本状态',''],refs.map(m=>[
+  esc(m.name),m.stream?'流处理':'批处理','v'+m.bindings[s.id],m.bindings[s.id]===s.v?status('最新版本'):tag('有新版本','tag gold'),button('打开指标','metric:'+metrics.indexOf(m),'arrow-up-right','bare mint')
+ ]))}</div>`:'<div class="card empty">还没有指标引用此数据源。使用「新建指标」开始计算。</div>'
+ const history=Object.values(versions).filter(v=>v.id===s.id).reverse()
+ return `<div class="card">${table(['版本','变更摘要','字段数','引用指标',''],history.map(v=>['v'+v.v+(s.v===v.v?'　'+tag('当前','chip'):''),esc(v.message||'已发布的示例版本'),v.fields.length,refs.filter(m=>m.bindings[s.id]===v.v).length,button('查看结构','viewVersion:'+v.v,'columns-3','bare')]))}</div>`
+}
+function dataLab(){
+ const s=src(),refs=metrics.filter(m=>m.bindings[s.id])
+ return `<div class="layout">
+ <aside class="side"><div class="sidehead"><div class="spread"><h2 class="row">数据源 ${tag(inputs.length,'num')}</h2>${button('接入数据源','newSource','plus','btn small')}</div>
+ <label class="search">${i('search',16)}<input id="search" aria-label="搜索数据源" placeholder="搜索数据源" value="${esc(state.search)}"><kbd>/</kbd></label></div>
+ <div class="tree scroll">${sideTree()}</div>
+ </aside>
+ <main class="detail"><div class="detail-inner">
+ <div class="spread"><div class="identity">${tile(groups[s.kind][1],s.kind,25)}
+ <div><div class="flex"><h1>${esc(s.name)}</h1>${status(s.kind==='stream'?'接收中':'可用')}${tag('v'+s.v,'tag mono')}</div>
+ <div class="row"><code>${esc(s.key)}</code>${icon('copy','copy','复制数据源标识')}</div></div></div>
+ <div class="actions">${button('编辑配置','editSource','settings-2')}${button('新建指标','fromSource','plus','btn primary')}</div></div>
+ ${tabs(['概览','接入配置','下游指标 '+tag(refs.length,'num'),'版本记录'],state.tab,'tab')}
+ ${dataContents(s,refs)}</div></main></div>`
+}
+document.addEventListener('pointermove',e=>{
+ const plot=e.target.closest('.plot')
+ if(!plot)return
+ const b=plot.getBoundingClientRect(),x=(e.clientX-b.x)/b.width,values=plot.dataset.values.split(','),at=Math.max(0,Math.min(values.length-1,Math.round(x*(values.length-1))))
+ const val=+values[at],seconds=9*3600-Math.round((1-at/(values.length-1))*state.period*60)
+ const t=$('.tooltip',plot);t.style.display='block';t.style.left=Math.min(b.width-80,Math.max(80,x*b.width))+'px';t.style.top=(112-val/(16*plot.dataset.scale))+'%'
+ t.textContent=new Date(seconds*1000).toISOString().slice(11,19)+' · '+val.toLocaleString('en-US')+' 条/秒'
+ plot.onpointerleave=()=>t.style.display='none'
+})
+
+
+const info=(text,warn=false)=>`<div class="info ${warn?'warn':''}">${i(warn?'triangle-alert':'info',16)}<span>${text}</span></div>`
+const input=(id,label,value,extra='',cl='')=>`<label class="field ${cl}"><span>${label}</span><input id="${id}" value="${esc(value)}" ${extra}></label>`
+const dropdown=(id,label,arr,v)=>`<label class="field"><span>${label}</span>${select(arr,v,'id="'+id+'"')}</label>`
+const cancel=()=>button('取消','close','','bare')
+function startEdit(mode,kind='stream'){
+ if(mode==='new'){
+  const s=structuredClone(inputs[{stream:0,table:3,file:6}[kind]])
+  const defaults={stream:['深度行情','depth_quotes','market.depth'],table:['持仓快照','position_snapshot','position_snapshot'],file:['昨日行情','daily_quotes','./data/daily.parquet']}
+  let [name,key,path]=defaults[kind]
+  if(kind==='table'){s.format='已有库表';path='public.positions'}
+  if(inputs.some(t=>t.key===key)){key+='_'+inputs.length;name+=' '+inputs.length}
+  editing={s:{...s,name,key,path,id:inputs.length,v:0},mode,step:0,rows:'contract,initial_position\nALPHA,3\nBETA,-2'}
+ }else{
+  const s=structuredClone(src())
+  s.rows=structuredClone(sampleRows(s))
+  editing={s,mode,step:mode==='schema'?1:0,rows:s.kind==='table'?[s.fields.map(f=>f.name),...(s.rows||((s.id===3)?positionRows:[s.fields.map(f=>f.sample)]))].map(row=>row.join(',')).join('\n'):''}
+ }
+ showEdit()
+}
+const newFormats={stream:['Kafka','文件回放'],table:['已有库表','内联数据表'],file:['Parquet','CSV','JSONL','Arrow IPC']}
+function config(s,newItem){
+ const extra={
+  stream:input('path',s.format==='Kafka'?'Topic':'文件目录',s.path)+input('delay','水位线延迟（秒）',s.delay,'type="number" min="0" step="1"'),
+  table:s.format==='已有库表'?dropdown('schemaPath','Schema',['public','analytics'],s.path.split('.')[0])+input('dbTable','表名',s.path.split('.')[1]||'positions'):`<label class="field span"> <span>表格数据 · CSV 格式</span><textarea id="rows">${esc(editing.rows)}</textarea></label>`,
+  file:input('path','本地文件路径',s.path,'','span')
+ }
+ const descriptions=['持续接收带时间戳的事件','选择已有库表或手动录入','读取本地文件或目录']
+ const choices=newItem?`<div class="choices">${Object.entries(groups).map(([k,[name,img]],j)=>button(`${tile(img,k,19)}<strong>${name}</strong><small class="muted">${descriptions[j]}</small>${s.kind===k?i('circle-check',17,'mint'):''}`,'chooseKind:'+k,'','choice '+(s.kind===k?'on':''))).join('')}</div>`:''
+ return choices+`<div class="grid">${input('sourceName','数据源名称',s.name)}${input('sourceKey','标识符',s.key,newItem?'':'readonly')}
+ ${dropdown('format',s.kind==='file'?'文件格式':'连接方式',newFormats[s.kind],s.format)}
+ ${s.kind==='stream'?dropdown('encoding','消息格式',['JSON','Arrow IPC','Parquet'],s.encoding||(s.format==='Kafka'?'JSON':'Parquet')):s.kind==='file'?dropdown('access','读取方式',['批量读取','按文件回放'],s.access):s.format==='已有库表'?dropdown('database','数据库连接',['研究库 · PostgreSQL','行情库 · DuckDB'],s.database):input('rowcount','表格预览',Math.max(0,editing.rows.trim().split('\n').length-1)+' 行','readonly')}
+ ${extra[s.kind]}</div>`+
+ info(s.format==='内联数据表'?'第一行为字段名。下一步根据粘贴的示例行推断字段类型。':'原型使用内置样本演示字段识别，不会连接外部服务或读取本地文件。')
+}
+function fieldEditor(s){
+ const data=s.fields.map((f,j)=>[
+  `<input data-f="name" aria-label="字段名 ${j+1}" value="${esc(f.name)}" class="mono">`,
+  select(types,f.type,`data-f="type" aria-label="数据类型 ${j+1}" class="mono"`),
+  `<input type="checkbox" data-f="nullable" aria-label="允许空值 ${j+1}" ${f.nullable?'checked':''}>`,
+  select(roles,f.role,`data-f="role" aria-label="字段角色 ${j+1}"`),
+  `<input data-f="desc" aria-label="说明 ${j+1}" value="${esc(f.desc)}" placeholder="填写说明">`,
+  icon('trash-2','removeField:'+j,'移除字段')
+ ])
+ return `<div class="stack">
+ <div class="spread"><h3 class="row">${esc(s.name)} ${tag(s.fields.length+' 个字段')}</h3>${button('添加字段','addField','plus','btn small')}</div>
+ <div class="card scroll">${table(['字段名','数据类型','允许空值','字段角色','说明',''],data,'editable')}</div>
+ ${s.kind==='stream'?info('流式数据需要指定一个非空的事件时间字段。相同时间的事件按序列号排序。'):''}
+ </div>`
+}
+const compatible=(before,after)=>before.fields.every(f=>after.fields.some(g=>g.name===f.name&&g.type===f.type&&g.role===f.role&&g.nullable===f.nullable))&&after.fields.every(f=>f.nullable||before.fields.some(g=>g.name===f.name))
+function review(s){
+ const linked=metrics.filter(m=>m.bindings[s.id])
+ const old=inputs[s.id]
+ const breaking=old&&!compatible(old,s)
+ const changes=old?[...old.fields.filter(f=>!s.fields.some(g=>g.name===f.name)).map(f=>'移除 '+f.name),...s.fields.filter(f=>!old.fields.some(g=>g.name===f.name)).map(f=>'新增 '+f.name),...s.fields.filter(f=>old.fields.some(g=>g.name===f.name&&JSON.stringify(f)!==JSON.stringify(g))).map(f=>'修改 '+f.name)]:[]
+ s.message=changes.join('、')||(old?'更新接入配置':'首次发布')
+ return `<div class="spread"><div class="identity">${tile(groups[s.kind][1],s.kind,22)}<div><h3>${esc(s.name)}</h3><code>${esc(s.key)}</code></div></div>${tag('待发布 v'+(s.v+1),'chip')}</div>
+ ${info(breaking?'检测到可能不兼容的字段变更。已有指标继续使用原版本，升级时需逐项检查计算逻辑。':old?'结构检查通过。已有指标将保留当前引用的版本，可在「计算」中手动升级。':'结构检查通过。发布后可在「计算」中选择该数据源。',breaking)}
+ <div class="stack"><h3>${esc(s.message)}</h3>
+ ${linked.length?`<div class="card">${table(['关联指标','当前引用','发布后'],linked.map(m=>[esc(m.name),'v'+m.bindings[s.id],'保留 v'+m.bindings[s.id]]))}</div>`:`<div class="card scroll">${samples(s)}</div>`}</div>`
+}
+function showEdit(){
+ const {s,mode,step}=editing
+ const steps=['配置数据源','确认 Schema','检查并发布']
+ const parts=mode==='schema'?steps.slice(1):steps
+ const stepsView=parts.map((name,j)=>`<span class="${name===steps[step]?'mint':'muted'}"><em>${j+1}</em>${name}</span>`).join('<div class="line"></div>')
+ const title=mode==='new'?'接入数据源':mode==='schema'?'编辑 Schema':'编辑接入配置'
+ const footer=(step===0||step===1&&mode==='schema'?cancel():button('上一步','backStep','arrow-left'))+button(step===2?`发布 v${s.v+1}`:step===1?'检查变更':'下一步'+i('arrow-right',15),'nextStep','','btn primary')
+ modal(title,`<div class="steps">${stepsView}</div>`+(step===0?config(s,mode==='new'):step===1?fieldEditor(s):review(s)),footer,step===1?'large':'wizard')
+}
+function readConfig(){
+ const s=editing.s
+ s.name=$('#sourceName').value.trim();s.key=$('#sourceKey').value.trim()
+ s.format=$('#format').value;s.encoding=$('#encoding')?.value;s.access=$('#access')?.value
+ s.delay=Number($('#delay')?.value??2);s.path=$('#path')?.value.trim()??s.key
+ if($('#rows'))editing.rows=$('#rows').value
+ if($('#database')){s.database=$('#database').value;s.path=$('#schemaPath').value+'.'+$('#dbTable').value.trim()}
+}
+function gatherFields(){
+ editing.s.fields=$$('.editable tbody tr').map((tr,j)=>{
+  const f={...editing.s.fields[j]}
+  $$('[data-f]',tr).forEach(el=>f[el.dataset.f]=el.type==='checkbox'?el.checked:el.value.trim())
+  return f
+ })
+}
+const identifier=v=>/^[a-zA-Z_]\w*$/.test(v)
+function nextStep(){
+ const {s,step}=editing
+ if(step===0){
+  readConfig()
+  if(!s.name||!identifier(s.key)||!s.path)return err('请填写名称、有效的英文标识符和数据位置')
+  if(inputs.some(t=>t.id!==s.id&&t.key===s.key))return err('标识符已存在')
+  if(s.kind==='stream'&&(!Number.isInteger(s.delay)||s.delay<0||!$('#delay').value))return err('延迟需要填写非负整数')
+  if(s.format==='已有库表'){
+    if(!identifier($('#dbTable').value.trim()))return err('请填写有效的表名')
+    if(editing.mode==='new'){s.rows=structuredClone(positionRows);s.fields=parseFields(posFields)}
+  }
+  if(s.format==='内联数据表'){
+    const [cols,...rows]=editing.rows.trim().split(/\r?\n/).map(r=>r.split(',').map(c=>c.trim()))
+    if(!rows.length||rows.some(r=>r.length!==cols.length))return err('至少填写一行数据，每行的列数应与表头一致')
+    s.rows=rows
+    s.fields=cols.map((name,j)=>{
+     const old=s.fields.find(f=>f.name===name)
+     const sample=rows[0][j]
+     return old?{...old,sample}:{name,type:rows.every(r=>/^-?\d+$/.test(r[j]))?'int64':'string',desc:'',role:roles[0],sample,nullable:rows.some(r=>!r[j])}
+    })
+  }
+ }else if(step===1){
+  gatherFields()
+  const fs=s.fields,ts=fs.filter(f=>f.role===roles[2])
+  if(!fs.length||fs.some(f=>!identifier(f.name))||new Set(fs.map(f=>f.name)).size!==fs.length)return err('至少需要一个字段，字段名须为唯一的英文标识符')
+  if(s.kind==='stream'&&(ts.length!==1||ts[0].nullable||ts[0].type!==types[2]))return err('请选择一个非空 timestamp 字段作为事件时间')
+  if(fs.filter(f=>f.role===roles[3]).length>1)return err('只允许指定一个序列号')
+ }else{
+  s.v++;inputs[s.id]=s;versions[s.id+'@'+s.v]=structuredClone(s)
+  state.collapsed.delete(s.kind);state.search='';state.src=s.id;state.tab=state.preview=0;closeDialog();go('data');toast(`${s.name} v${s.v} 已发布到原型工作区`);return
+ }
+ editing.step++;showEdit()
+}
+
+
+const exampleSql=`SELECT
+  valuation_time,
+  contract,
+  position,
+  price_cents,
+  contract_multiplier,
+  position * price_cents
+    * contract_multiplier
+    AS market_value_cents
+FROM positions`
+const defaultPython=`from datetime import timedelta
+from calc_flow import row
+
+
+def calculate(inputs):
+    trades = inputs["trade_flows"].cumulative_sum(
+        "quantity_delta", by="contract", output="cumulative_trade_delta"
+    )
+    aligned = inputs["market_quotes"].asof_join(
+        trades, by="contract", tolerance=timedelta(days=1),
+        prefixes=("quote", "trade"),
+    ).lookup(inputs["initial_positions"], by="quote__contract", output="opening_position")
+
+    position = row.coalesce(aligned["opening_position"], 0) + row.coalesce(
+        aligned["trade__cumulative_trade_delta"], 0
+    )
+    values = aligned.select(
+        contract=aligned["quote__contract"],
+        valuation_time=aligned["quote__event_time"],
+        position=position,
+        price_cents=aligned["quote__price_cents"],
+        contract_multiplier=aligned["quote__contract_multiplier"],
+        market_value_cents=position * aligned["quote__price_cents"]
+                            * aligned["quote__contract_multiplier"],
+    )
+    totals = values.sum_by_time(
+        "market_value_cents", time="valuation_time", output="strategy_market_value_cents"
+    )
+    return {"contract_market_value": output(values, format="parquet"),
+            "strategy_market_value": output(totals, format="parquet")}`
+const metrics=[
+ {name:'策略市值',bindings:{0:3,1:2,3:1},stream:true,sql:exampleSql,python:defaultPython,example:true,saved:true,ran:true},
+ {name:'行情价格',bindings:{0:3},stream:true,sql:'SELECT contract,\n  event_time, price_cents\nFROM market_quotes',python:'def calculate(inputs):\n    quotes = inputs["market_quotes"]\n    return {"price": quotes.select(contract=quotes["contract"], event_time=quotes["event_time"], price_cents=quotes["price_cents"])}',saved:true}
+]
+const metric=()=>metrics[state.metric]
+const library=[['表达式','square-function','mint'],['DataFusion SQL','code-xml','violet'],['时序关联','git-merge','blue'],['窗口聚合','sigma','gold'],['过滤','funnel','blue']]
+const bound=(id)=>versionOf(id,metric().bindings[id])
+const bindings=()=>Object.keys(metric().bindings).map(Number)
+function metricSide(){
+ const rows=bindings().map(id=>{
+  const s=bound(id),open=state.expanded.has(id)
+  return `<button class="binding" data-act="expand:${id}">${i(open?'chevron-down':'chevron-right',13,'muted')}${i(groups[s.kind][1],16,s.kind)}
+   <span class="fill truncate">${esc(s.name)}</span><span class="version mono ${s.v<inputs[id].v?'gold':''}">v${s.v}${s.v<inputs[id].v?' ↑':''}</span></button>
+   ${open?`<div class="fieldlist">${s.fields.map(f=>button(`${typeView(f.type).split('</svg>')[0]}</svg></span><span class="truncate">${esc(f.name)}</span>`,'inspectSrc:'+id,'','',f.name+' · '+f.type)).join('')}</div>`:''}`
+ }).join('')
+ return `<aside class="side metricside"><div class="sourceGroup"><div class="sidetitle"><h3 class="row">输入数据 ${tag(bindings().length,'num')}</h3>${icon('plus','bind','管理输入数据')}</div>${rows}</div>
+ <div class="library"><div class="sidetitle"><h3>算子库</h3>${icon('search','operators','选择算子')}</div>
+ ${library.map(([name,img,color],j)=>button(tile(img,color)+esc(name)+i('plus',14),'op:'+j,'','item')).join('')}</div>
+ <div class="sidefoot">${button('管理数据源'+i('arrow-up-right',15),'page:data','database','bare')}</div></aside>`
+}
+function flow(){
+ const m=metric(),ids=bindings()
+ const nodes=[],links=[]
+ const add=(id,x,y,title,sub,img,c,ver='')=>nodes.push({id,x,y,title,sub,img,c,ver})
+ const edge=(a,b,p=0,q=1)=>links.push({a,b,p,q})
+ const maxY=Math.max(386,ids.length*114+20)
+ const source=(id,j)=>{
+  const s=bound(id)
+  add('src'+id,17,(maxY/ids.length)*(j+.5)-39,s.name,s.key,groups[s.kind][1],s.kind,'v'+s.v)
+ }
+ ids.forEach(source)
+ if(m.example){
+  add('align',236,90,'持仓对齐','SUM · ASOF JOIN','git-merge','blue')
+  add('sql',464,154,m.nodeName||'合约市值','DataFusion SQL','code-xml','violet')
+  add('out',683,83,'合约明细',m.sink||'Parquet','file-output','gold')
+  add('total',683,231,'策略市值','SUM · 1 μs','sigma','gold')
+  edge('src0','align',0,2);edge('src1','align',1,2);edge('align','sql',0,2);edge('src3','sql',1,2)
+  edge('sql','out');edge('sql','total')
+ }else{
+  const op=library[m.op??1]
+  add('sql',350,maxY/2-39,m.nodeName||'计算逻辑',op[0],op[1],op[2])
+  add('total',683,maxY/2-39,m.name,'output','file-output','gold')
+  ids.forEach((id,j)=>edge('src'+id,'sql',j,ids.length))
+  edge('sql','total')
+ }
+ nodes.forEach(n=>Object.assign(n,m.layout?.[n.id]||{}))
+ return {nodes,links,maxY}
+}
+function wires(graph){
+ const paths=graph.links.map(({a,b,p,q})=>{
+  const left=graph.nodes.find(n=>n.id===a),right=graph.nodes.find(n=>n.id===b)
+  if(!left||!right)return ''
+  const x=left.x+164,y=left.y+39,u=right.x,v=right.y+78*(p+1)/(q+1),dx=Math.max(32,(u-x)*.54)
+  return `<path d="M${x} ${y}C${x+dx} ${y} ${u-dx} ${v} ${u} ${v}" class="wire ${[a,b].includes(state.sel)?'hot':''}"/>`
+ }).join('')
+ return paths
+}
+function canvasContent(){
+ const g=flow()
+ const blocks=g.nodes.map(n=>{
+  const pins=g.links.filter(l=>l.b===n.id).map(({a,p,q})=>`<span class="pin in ${[a,n.id].includes(state.sel)?'hot':''}" style="top:${100*(p+1)/(q+1)}%"></span>`).join('')
+  const next=g.links.filter(l=>l.a===n.id)
+  const out=next.length?`<span class="pin out ${n.id===state.sel||next.some(l=>l.b===state.sel)?'hot':''}" style="top:50%"></span>`:''
+  return `<button class="node ${state.sel===n.id?'selected':''}" data-id="${n.id}" data-act="node:${n.id}" style="left:${n.x}px;top:${n.y}px">
+   <span class="row">${tile(n.img,n.c,16)}<b class="truncate">${esc(n.title)}</b><span class="sub mono">${n.ver}</span></span>
+   <small class="truncate">${esc(n.sub)}</small>${pins}${out}</button>`
+ }).join('')
+ return `<div class="viewport"><div class="stage" style="height:${g.maxY}px"><svg class="wires" aria-hidden="true">${wires(g)}</svg>${blocks}</div></div>
+ <div class="canvasfoot"><div class="floattools">${icon('minus','zoom:-1','缩小')}${button('100%','zoom:0','','pct','恢复缩放')}${icon('plus','zoom:1','放大')}<span class="rule"></span>${icon('scan','fit','适应画布')}</div><span class="muted">${g.nodes.length} 个节点　·　${g.links.length} 条连线</span></div>`
+}
+function sizeGraph(){
+ const st=$('.stage'),port=$('.viewport')
+ if(!st||!port)return
+ const scale=Math.min(port.clientWidth/st.offsetWidth,(port.clientHeight+32)/st.offsetHeight,1.35)*state.zoom
+ st.style.transform=`translate(-50%,-50%) translate(${state.panX||0}px,${state.panY||0}px) scale(${scale})`
+ st.dataset.scale=scale;$('.pct').textContent=Math.round(100*scale)+'%'
+}
+window.addEventListener('resize',sizeGraph)
+let drag=null
+document.addEventListener('pointerdown',e=>{
+ const port=e.target.closest('.viewport')
+ if(!port||e.button!==0)return
+ const el=e.target.closest('.node'),id=el?.dataset.id
+ drag={el,id,x:e.clientX,y:e.clientY,ox:el?el.offsetLeft:state.panX||0,oy:el?el.offsetTop:state.panY||0}
+})
+document.addEventListener('pointermove',e=>{
+ if(!drag)return
+ const {el,id,x,y,ox,oy}=drag
+ const dx=e.clientX-x,dy=e.clientY-y
+ if(!el){state.panX=ox+dx;state.panY=oy+dy;sizeGraph();return}
+ if(Math.abs(dx)+Math.abs(dy)<4)return
+ const scale=+$('.stage').dataset.scale,layout=metric().layout??={}
+ layout[id]={x:ox+dx/scale,y:oy+dy/scale}
+ el.style.left=layout[id].x+'px';el.style.top=layout[id].y+'px'
+ $('.wires').innerHTML=wires(flow())
+})
+for(const event of ['pointerup','pointercancel'])window.addEventListener(event,()=>drag=null)
+function colorCode(code){
+ const text=code.split('\n').map((line,j)=>{
+  const chunks=line.split(/(\b(?:AS|JOIN|LEFT|SELECT|FROM|GROUP|BY|SUM|WHERE|WITH|ON|from|import|def|return|calculate|output|as|position|market_value_cents|price_cents|contract_multiplier)\b|"[^"]*"|'[^']*'|#.*$|--.*$)/g)
+  const html=chunks.map((s,k)=>{
+   if(!(k%2))return esc(s)
+   const cl=/^['"]/.test(s)?'lit':/^(#|--)/.test(s)?'com':['market_value_cents','output','calculate'].includes(s)?'attr':/^(position|price_cents|contract_multiplier)$/.test(s)?'':'kw'
+   return `<span class="${cl}">${esc(s)}</span>`
+  }).join('')
+  return `<div class="linecode"><span class="lineno">${j+1}</span><span>${html}</span></div>`
+ }).join('')
+ return text
+}
+function codeBox(code,py=false){
+ return `<div class="codebox"><div class="codebar spread"><span class="row sm ${py?'blue':'violet'}">${i(py?'file-code':'code-xml',14)}${py?'calculate.py':'SQL'}</span>${icon('expand','code','展开编辑')}</div>
+ <div class="codebody scroll" data-act="code" style="cursor:text">${colorCode(code)}</div></div>`
+}
+const fieldsOut=[['valuation_time','timestamp'],['contract','string'],['position','int64'],['price_cents','int64'],['contract_multiplier','int64'],['market_value_cents','int64']]
+function outFields(arr,title='输出字段'){
+ return `<div class="outfields"><h3 class="row">${title} ${tag(arr.length,'num')}</h3>${arr.map(([name,type])=>kv(`<code class="${name==='market_value_cents'?'mint':'text'}">${esc(name)}</code>`,`<small>${esc(type)}</small>`)).join('')}</div>`
+}
+function dockContents(node){
+ const m=metric(),nid=node.id
+ if(nid.startsWith('src')){
+  const id=Number(nid.slice(3)),s=bound(id),latest=inputs[id]
+  return `<div class="flex">${tile(node.img,node.c)}<h3>${esc(s.name)}</h3>${tag('v'+s.v)}</div>
+  <code class="muted">${esc(s.key)}</code>
+  ${latest.v>s.v?info(`已发布 v${latest.v}，当前指标仍引用 v${s.v}。`,true)+button('检查版本变更','upgrade:'+id,'history'):''}
+  ${outFields(s.fields.map(f=>[f.name,f.type.split('[')[0]]),'输入字段')}
+  ${button('查看数据源','src:'+id,'arrow-up-right')}`
+ }
+ if(nid==='align')return `<h3>持仓对齐</h3>${info('按合约累计成交数量，再为每条行情查找同一合约最近一次成交。')}
+ ${[['分组键','contract'],['时间列','event_time'],['序列号','sequence'],['匹配方向','向后匹配'],['最大容差','1 天']].map(([k,v])=>kv(k,'<code>'+v+'</code>')).join('')}
+ ${outFields([['contract','string'],['valuation_time','timestamp'],['cumulative_trade_delta','int64'],['price_cents','int64'],['contract_multiplier','int64']])}`
+ if(nid!=='sql')return `<div class="flex">${tile(node.img,node.c)}<h3>${esc(node.title)}</h3></div>
+ ${nid==='total'&&m.example?info('按估值时刻汇总所有合约的市值。')+kv('聚合函数','<code>SUM</code>')+kv('聚合列','<code>market_value_cents</code>')+kv('时间窗口','1 微秒'):''}
+ ${kv('输出格式',m.stream?esc(m.sink||'Parquet'):'结果表')}${m.example?outFields(nid==='out'?fieldsOut:[fieldsOut[0],['strategy_market_value_cents','int64']]):''}
+ ${button('查看结果','output:'+(nid==='total'&&m.example?1:0),'table-2')}`
+ const title=m.nodeName||(m.example?'合约市值':'计算逻辑')
+ return `${input('nodeTitle','节点名称',title)}
+ <div class="field"><span>输入关系</span>${m.example?`<div class="row">${tag('持仓对齐','tag') }${i('plus',13,'muted')}${tag('期初持仓','tag')}${i('arrow-right',14,'muted')}<code class="mint">positions</code></div>`:bindings().map(id=>`<code>${esc(bound(id).key)}</code>`).join('')}</div>
+ <div class="field"><div class="spread"><span>计算逻辑</span>${button('编辑','code','pencil','sm mint')}</div>
+ ${codeBox(m.sql)}
+ <small class="row ${m.modified?'muted':'mint'}">${i(m.modified?'circle-dashed':'circle-check',13)}${m.modified?'等待校验':'校验通过'}</small></div>
+ ${m.example?outFields(fieldsOut):info('输出字段由计算逻辑决定，实际结果以引擎运行为准。')}`
+}
+function dockPanel(){
+ const node=flow().nodes.find(n=>n.id===state.sel)
+ if(!node)return ''
+ return `<aside class="dock scroll"><div class="dock-title spread"><h2 class="flex">节点配置</h2>${icon('panel-right-close','toggleDock','收起配置')}</div><section class="props">${dockContents(node)}</section></aside>`
+}
+function resultBox(){
+ const m=metric(),idx=state.result
+ const available=outputsFor(state.metric)
+ const runLabel=m.active?'模拟运行中':m.ran?'上次运行成功':'未运行'
+ const header=`<div class="resulthead spread">${tabs(['指标输出 '+tag(available.length,'num'),'校验信息',m.stream?'任务监控':'运行记录'],idx,'result')}<div class="row"><span class="sm muted">${runLabel}</span>${icon(state.fold?'chevron-up':'chevron-down','toggleResult',state.fold?'展开':'折叠')}</div></div>`
+ let body=''
+ if(idx===0){
+  body=`<div class="output-list">${available.map(id=>{
+   const o=outputs[id]
+   return button(`${tile('chart-spline','mint')}<span class="stack fill"><strong>${esc(o.name)}</strong><code class="muted truncate">${esc(o.key)}</code></span><span class="row mint sm">查看结果 ${i('arrow-up-right',15)}</span>`,'output:'+id,'','open-output')
+  }).join('')}</div>`
+ }else if(idx===1){
+  body=`<div class="pad stack">${info(m.modified?'计算逻辑已更改，需重新校验。':'示例图结构检查通过。原型仅演示校验反馈。')}<span class="sm muted">${bindings().length} 个输入　·　${flow().nodes.length} 个节点　·　${flow().links.length} 条连线</span></div>`
+ }else{
+  body=`<div class="pad stack"><div class="spread"><span class="row">${m.active?status('运行中'):tag(m.ran?'上次运行完成':'尚未运行')} ${m.stream?'流处理':'批处理'} ${m.run?.id||''}</span>${button('查看输出','output:'+available[0],'arrow-up-right','btn small')}</div><div class="flex">${m.active?button('创建检查点','checkpoint','save','btn small')+button('平稳停止','run','square','btn small'):'<small class="muted">运行状态为原型模拟。</small>'}</div></div>`
+ }
+ return `<section class="resultbox">${header}${state.fold?'':body}</section>`
+}
+
+function metricLab(){
+ const m=metric(),py=state.lang===1,dock=!py&&state.dock&&!state.wide
+ return `<main class="workspace"><div class="bar spread"><div class="flex">${button(`${esc(m.name)}${i('chevron-down',16)}`,'projects','chart-no-axes-combined','titlebtn')}<span class="rule"></span>
+ <div class="mode">${button('批处理','mode:0','layers',!m.stream?'on':'')}${button('流处理','mode:1','activity',m.stream?'on':'')}</div>
+ <span class="sm row muted">${i(m.saved?'check-check':'circle-dashed',15)}<span id="saveStatus">${m.saved?'已保存':'未保存'}</span></span></div>
+ <div class="actions">${button('保存','save','save','bare')}${button('校验','validate','circle-check','bare')}<span class="rule"></span>${m.stream?button('运行配置','runtime','settings-2'):button('预览草稿','draft','eye')}${button(m.active?'停止任务':m.stream?'启动任务':'运行批处理','run',m.active?'square':'play','btn primary')}</div></div>
+ <div class="labgrid ${dock?'':'nodock'} ${state.wide?'wide':''}">${state.wide?'':metricSide()}
+ <div class="center ${state.fold?'fold':''}"><div class="canvas">
+ <div class="canvasbar"><div class="segments">${button('计算图 · SQL','lang:0','workflow',py?'':'on')}${button('Python','lang:1','code-xml',py?'on':'')}</div>
+ <div class="floattools">${py?icon('pencil','code','编辑 Python'):icon('layout-dashboard','arrange','自动布局')}${!dock&&!py&&!state.wide?icon('panel-right-open','toggleDock','展开节点配置'):''}${icon(state.wide?'minimize':'maximize','wide','切换专注模式')}</div></div>
+ ${py?`<div class="pyspace">${codeBox(m.python,true)}</div>`:canvasContent()}</div>
+ ${resultBox()}</div>${dock?dockPanel():''}</div></main>`
+}
+
+
+// Each view reads the same run and event-time selection.
+const outputs=[
+ {mid:0,name:'合约市值明细',key:'contract_market_value',cols:fieldsOut.map(f=>f[0]),value:'market_value_cents',time:'valuation_time'},
+ {mid:0,name:'策略市值汇总',key:'strategy_market_value',cols:['valuation_time','strategy_market_value_cents'],value:'strategy_market_value_cents',time:'valuation_time'},
+ {mid:1,name:'合约价格',key:'price',cols:['event_time','contract','price_cents'],value:'price_cents',time:'event_time'}
+]
+const res={out:1,tab:1,run:'S-1024',window:300,symbol:'全部',frozen:null,point:null,page:0,comparison:true,start:0,end:100,field:'strategy_market_value_cents',node:'sum',search:'',desc:true,closed:new Set()}
+const sessionStart=Date.now()
+const runs=[
+ {id:'S-1024',live:true,created:sessionStart,kind:'实时演示',day:'2026-12-11'},
+ {id:'B-1042',day:'2026-12-11',kind:'日内回放',seed:13},
+ {id:'B-1041',day:'2026-12-11',kind:'前次回放',seed:5},
+ {id:'B-0001',day:'2026-12-11',kind:'仓库示例',example:true}
+]
+const currentOutput=()=>outputs[res.out]
+const currentRun=()=>runs.find(r=>r.id===res.run)
+const owner=()=>metrics[currentOutput().mid]
+const applicable=r=>r.mid==null?currentOutput().mid<2:r.mid===currentOutput().mid
+const visibleRuns=live=>runs.filter(r=>!!r.live===live&&applicable(r))
+const fmt=n=>n.toLocaleString('en-US')
+const tm=t=>new Date(t*1000).toISOString().slice(11,19)
+const eventTime=t=>tm(t)+'.000'
+const endTime=run=>run.stop??(run.live?9*3600+30*60+Math.floor((Date.now()-run.created)/1000):run.example?32404:13*3600)
+const displayEnd=()=>res.frozen??endTime(currentRun())
+const isFlowing=()=>currentRun().live&&!currentRun().stop&&res.frozen===null
+const moneyKeys={market_value_cents:'合约市值',price_cents:'最新价',strategy_market_value_cents:'策略市值',position:'持仓',contract_multiplier:'合约乘数'}
+function outputsFor(mid){
+ if(mid===0)return [1,0]
+ let idx=outputs.findIndex(o=>o.mid===mid)
+ if(idx<0){
+  idx=outputs.push({mid,name:metrics[mid].name,key:'output',unknown:true})-1
+ }
+ return [idx]
+}
+let simulatedRun=1050
+function recordRun(m,draft){
+ if(m.stream&&!m.active&&m.run?.live){m.run.stop=endTime(m.run);return}
+ const run={id:(m.stream?'S-':'B-')+simulatedRun++,live:m.stream,created:Date.now(),day:'2026-12-11',mid:state.metric,
+    refs:{...m.bindings},kind:m.stream?'实时模拟':draft?'草稿预览':'示例批次',example:!m.stream,changed:m.changed}
+ m.run=run;runs.unshift(run)
+ if(currentOutput().mid!==state.metric)res.out=outputsFor(state.metric)[0]
+ res.run=run.id;res.tab=1;res.search='';res.closed.delete(state.metric);resetSelection()
+}
+function resetSelection(){
+ res.point=null;res.frozen=null;res.page=0;res.start=0;res.end=100;res.symbol='全部';res.desc=true
+ res.traceField=res.field=currentOutput().value;res.hover=false
+ res.node=res.out===1?'sum':res.out===0?'mark':'price'
+}
+function openOutput(id){
+ res.out=state.metric===0?id:outputsFor(state.metric)[0]
+ const r=metric().run
+ res.run=r?.live===metric().stream?r.id:(visibleRuns(metric().stream)[0]||r||runs[0]).id
+ resetSelection();res.tab=1;res.search='';res.closed.delete(state.metric);go('results')
+}
+function chooseOutput(id){
+ res.out=id
+ const valid=visibleRuns(!!currentRun()?.live)
+ if(!currentRun()||!applicable(currentRun()))res.run=(valid[0]||owner().run||runs[0]).id
+ resetSelection();paint()
+}
+function setRun(run){
+ if(!run)return
+ res.run=run.id;resetSelection();paint()
+}
+function frozenAt(t){
+ if(isFlowing())res.frozen=displayEnd()
+ res.point=t
+}
+function setTab(tab){
+ res.tab=tab;res.page=0
+ if(tab===2&&res.point===null)frozenAt(displayRows().at(-1)?.t??displayEnd())
+ res.hover=false
+ if(tab===0&&res.point!=null)focusPage()
+ paint()
+}
+// A reproducible price path for the simulated runs. B-0001 uses the four bundled valuations.
+function sampleAt(run,t){
+ if(run.example){
+  return quoteRows.filter(r=>r[1]===eventTime(t)).map(([contract,,seq,price_cents,contract_multiplier])=>{
+   const initial=positionRows.find(row=>row[0]===contract)[1]
+   const delta=tradeRows.filter(row=>row[0]===contract&&row[1]<=eventTime(t)).reduce((n,row)=>n+row[3],0)
+   const position=initial+delta
+   return {t,contract,position,initial,delta,price_cents,contract_multiplier,market_value_cents:position*price_cents*contract_multiplier}
+  })
+ }
+ const x=run.live?(t-33900):((t-32400)/60*1.4-42)
+ const noise=k=>{const v=Math.sin(k*127.1+129.8)*43758.5453;return v-Math.floor(v)}
+ const walk=(k,w)=>{const a=Math.floor(k/w),p=k/w-a;return (1-p)*noise(a)+p*noise(a+1)-.5}
+ const path=133*Math.sin(x/68-2.2)+62*Math.sin(x/27+.5)+27*Math.cos(x/12)+118*walk(x,19)+68*walk(x+212,6)+42*walk(x,2)+17*walk(x,1)
+ const prev=run.seed===5?-53+29*Math.cos(x/17)+60*walk(x+970,23):0
+ const alpha=Math.round(1210+path+prev)
+ const beta=Math.round(1110+36*Math.cos(x/44)+28*walk(x+450,20)+12*walk(x-40,4))
+ return [[alpha,4,3],[beta,-1,-2]].map(([price_cents,position,initial],j)=>({
+  t,contract:j?'BETA':'ALPHA',price_cents,position,initial,delta:position-initial,contract_multiplier:10,market_value_cents:position*price_cents*10
+ }))
+}
+function rowsAt(run,t){
+ const items=sampleAt(run,t)
+ if(res.out===1)return [{t,strategy_market_value_cents:items.reduce((n,v)=>n+v.market_value_cents,0)}]
+ return items.filter(r=>res.symbol==='全部'||res.symbol===r.contract)
+}
+function fullTimes(run,until=displayEnd()){
+ const n=run.live?res.window:run.example?3:240
+ return Array.from({length:n+1},(_,j)=>until-(n-j)*(run.live||run.example?1:60))
+}
+function selectedTimes(run=currentRun()){
+ const times=fullTimes(run)
+ if(run.live||run.example)return times
+ return times.slice(Math.floor(240*res.start/100),Math.ceil(240*res.end/100)+1)
+}
+const displayRows=()=>selectedTimes().flatMap(t=>rowsAt(currentRun(),t))
+const cell=(r,f)=>f===currentOutput().time?eventTime(r.t):r[f]
+function outputTree(){
+ const query=res.search.trim().toLowerCase()
+ return metrics.map((m,mid)=>{
+  const ids=outputsFor(mid).filter(id=>[m.name,outputs[id].key,outputs[id].name].some(s=>s.toLowerCase().includes(query)))
+  if(!ids.length)return ''
+  const closed=!query&&res.closed.has(mid)
+  return `<div class="group">${button(`<span class="truncate">${esc(m.name)}</span>${tag(ids.length,'num')}`,'outFold:'+mid,closed?'chevron-right':'chevron-down','grouphead')}
+    ${closed?'':ids.map(id=>button(esc(outputs[id].name),'chooseOutput:'+id,'table-2','item '+(id===res.out?'on':''))).join('')}</div>`
+ }).join('')||'<div class="empty">没有匹配的输出</div>'
+}
+function runInfo(){
+ const run=currentRun()
+ return `<div class="runinfo"><h3 class="row">${i('history',15,'muted')}运行信息</h3>
+ ${kv('运行编号','<code>'+run.id+'</code>')}
+ ${kv('状态',run.live&&!run.stop?'<span class="row mint"><span class="dot"></span>运行中</span>':'<span class="row text">'+i('circle-check',14,'mint')+(run.stop?'已停止':'已完成')+'</span>')}
+ ${kv('日期','<code>'+run.day+'</code>')}
+ ${kv('时间基准','<code>UTC</code>')}
+ ${kv('输出类型','<span>数据表</span>')}
+ <div class="row dim">${i('info',14)}模拟数据</div></div>`
+}
+function resultsLab(){
+ const o=currentOutput(),run=currentRun()
+ const aside=`<aside class="side"><div class="sidehead"><h2 class="row">指标输出 ${tag(metrics.length+1,'num')}</h2>
+ <label class="search">${i('search',16)}<input id="findOutput" placeholder="搜索指标或输出" aria-label="搜索指标或输出" value="${esc(res.search)}"><kbd>/</kbd></label></div>
+ <div class="tree scroll" id="outputTree">${outputTree()}</div>${o.unknown?'':runInfo()}</aside>`
+ const title=`<div class="spread"><div class="identity">${tile('chart-spline','mint',25)}
+ <div><div class="flex"><h1>${esc(o.name)}</h1></div><code>${esc(o.key)}</code></div></div>
+ <div class="actions">${button('打开计算图'+i('arrow-up-right',15),'editMetric','workflow')}${o.unknown?'':button('导出 CSV','downloadRows','download','btn primary')}</div></div>`
+ const controls=`<div class="run-tabs spread">${tabs([i('table-2')+'结果数据',i('chart-line')+'时序图',i('git-fork')+'数据血缘'],res.tab,'resTab')}
+ <div class="actions"><div class="mode">${button('实时','chooseMode:1','radio',run.live?'on':'')}${button('批处理','chooseMode:0','layers',run.live?'':'on')}</div>
+ <select id="selectRun" aria-label="运行记录">${visibleRuns(!!run.live).map(r=>`<option value="${r.id}" ${r.id===run.id?'selected':''}>${r.id} · ${r.kind}</option>`).join('')}</select></div></div>`
+ const body=o.unknown?`<div class="card empty" style="margin-top:24px">自定义指标尚无可查询的输出。原型不执行自定义代码，请选择左侧内置示例。</div>`:
+ controls+(run.changed?'<p class="sm gold" style="margin-bottom:12px">原型使用内置示例展示输出，未执行草稿修改。</p>':'')+(res.tab===2?lineage():res.tab===0?resultTable():timeChart())
+ return `<div class="layout resultpage">${aside}<main class="detail"><div class="detail-inner">${title}${body}</div></main></div>`
+}
+function chartScope(){
+ const r=currentRun()
+ if(!r.live)return tag(r.example?'仓库示例 · 4 个时刻':'日内回放 · 1 分钟','tag')
+ return `<div class="segments time-range">${[60,300,900].map(x=>button(x/60+' 分钟','range:'+x,'',x===res.window?'on':'')).join('')}</div>`
+}
+function symbols(){
+ return res.out===1?'':`<label class="row sm muted">合约<select id="selectSymbol" aria-label="合约">${options(['全部','ALPHA','BETA'],res.symbol)}</select></label>`
+}
+function followBtn(){
+ const r=currentRun()
+ if(!r.live||r.stop!==undefined)return ''
+ return isFlowing()?button('暂停跟随','follow','pause','btn small'):button('恢复实时','follow','play','btn small primary')
+}
+function resultTable(){
+ return `<div class="spread tablebar"><div class="row">${chartScope()}${symbols()}</div>
+ <div class="row">${res.point==null?'':button(tm(res.point)+' '+i('x',14),'unpin','crosshair','btn small')}${followBtn()}</div></div><div id="bigTable"></div>`
+}
+function tabRows(){
+ const rows=displayRows()
+ return res.desc?rows.reverse():rows
+}
+function focusPage(){
+ res.page=Math.max(0,Math.floor(tabRows().findIndex(r=>r.t===res.point)/10))
+}
+function tableMarkup(rows,mini=false){
+ const o=currentOutput()
+ const heads=o.cols.map(k=>{
+  const label=`<code>${k}</code>`
+  return k===o.time&&!mini?button(label,'sortRows',res.desc?'arrow-down':'arrow-up','sm'):label
+ })
+ const trs=rows.map(r=>`<tr class="${r.t===res.point?'point-row':''}">${o.cols.map(k=>`<td class="${k===o.value?'value':''}"><code>${esc(cell(r,k))}</code></td>`).join('')}<td><div class="row">
+ ${mini?'':icon('chart-line','locateTime:'+r.t+':'+(r.contract||''),'在时序图定位')}${button('追溯','trace:'+r.t+':'+(r.contract||''),'git-fork','sm mint','追溯 '+tm(r.t))}</div></td></tr>`)
+ return `<table class="res-table"><thead><tr>${[...heads,'操作'].map(h=>'<th>'+h+'</th>').join('')}</tr></thead><tbody>${trs.join('')}</tbody></table>`
+}
+function populateTable(){
+ const rows=tabRows(),count=Math.ceil(rows.length/10)
+ res.page=Math.max(0,Math.min(res.page,count-1))
+ $('#bigTable').innerHTML=`<div class="card scroll">${tableMarkup(rows.slice(res.page*10,res.page*10+10))}</div>
+ <div class="spread fbar"><span>共 ${fmt(rows.length)} 行　·　${currentOutput().cols.length} 个字段　·　时间为 UTC</span>
+ <div class="row">${icon('chevron-left','rowPage:-1','上一页')}${res.page+1} / ${count}${icon('chevron-right','rowPage:1','下一页')}</div></div>`
+ $('[data-act="rowPage:-1"]').disabled=res.page===0;$('[data-act="rowPage:1"]').disabled=res.page===count-1
+}
+function exportRows(){
+ const o=currentOutput(),rows=tabRows()
+ const data=[o.cols.join(','),...rows.map(r=>o.cols.map(k=>k===o.time?currentRun().day+'T'+eventTime(r.t)+'Z':r[k]).join(','))].join('\r\n')
+ const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([data],{type:'text/csv'}))
+ link.download=o.key+'_'+res.run+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),2000)
+ toast('已导出当前范围的 '+rows.length+' 行示例数据')
+}
+
+
+function timeChart(){
+ const r=currentRun(),o=currentOutput(),compare=!r.live&&r.id==='B-1042'
+ const title=res.out===0?`<select id="valCol" aria-label="纵轴字段">${['market_value_cents','price_cents','position','contract_multiplier'].map(f=>`<option value="${f}" ${f===res.field?'selected':''}>${moneyKeys[f]}</option>`).join('')}</select>`:moneyKeys[o.value]
+ return `<section class="card series"><div class="spread chartcontrols">
+ <div class="flex"><h3 class="row">${title}</h3>${symbols()}<span class="rule"></span><span class="row muted sm">${i('clock-3',14)}<code>${o.time}</code></span></div>
+ <div class="actions">${compare?`<label class="row sm"><input type="checkbox" id="compareBatch" ${res.comparison?'checked':''}>对比 B-1041</label>`:''}${chartScope()}${followBtn()}${icon('maximize','enlarge','放大时序图')}</div></div>
+ <div id="chartBody"></div>
+ ${!r.live&&!r.example?`<div class="rangebox"><span class="mono muted" id="rangeA"></span><div class="brush"><div id="miniSeries"></div>
+ <input type="range" min="0" max="100" aria-label="区间开始" id="fromTime" value="${res.start}"><input type="range" min="0" max="100" aria-label="区间结束" id="toTime" value="${res.end}"></div><span class="mono muted" id="rangeB"></span>${button('重置','resetPeriod','','sm muted')}</div>`:''}
+ </section><div id="pointData"></div>`
+}
+function seriesFor(run,times,field){
+ const cols=res.out===1?['策略市值']:res.symbol==='全部'?['ALPHA','BETA']:[res.symbol]
+ return cols.map((k,j)=>({key:k,color:j?'#bb9cff':run.live?'#5be4bc':'#81b6ff',
+  values:times.map(t=>rowsAt(run,t)[j][field])}))
+}
+function niceTick(span){
+ const step=span/4.5,power=10**Math.floor(Math.log10(step))
+ return [1,2,2.5,4,5,10].find(n=>n>=step/power)*power
+}
+function renderChart(){
+ const r=currentRun(),o=currentOutput(),times=selectedTimes(),f=res.field,series=seriesFor(r,times,f)
+ const unit=f==='position'?'手':f==='contract_multiplier'?'倍':'分'
+ if(r.id==='B-1042'&&res.comparison){
+  const prev=seriesFor(runs.find(r=>r.id==='B-1041'),times,f)
+  series.forEach(s=>s.key+=' · B-1042')
+  prev.forEach((s,j)=>series.push({...s,key:s.key+' · B-1041',color:j?'#f0b585':'#74d5c1',dash:true}))
+ }
+ const values=series.flatMap(s=>s.values),min=Math.min(...values),max=Math.max(...values)
+ const step=niceTick(Math.max(4,max-min))
+ const low=Math.floor((min-.2*step)/step)*step,high=Math.ceil((max+.2*step)/step)*step
+ const v=series[0].values,latest=v.at(-1),lineColor=series[0].color
+ const y=a=>100*(high-a)/(high-low),x=j=>100*j/(times.length-1)
+ const ticks=Array.from({length:Math.round((high-low)/step)+1},(_,j)=>high-j*step)
+ const height=$('.resultpage').clientHeight
+ const xTicks=Math.min(times.length-1,height>0&&$('#chartBody').clientWidth>870?6:4)
+ const grid=ticks.map(n=>`<div class="ygrid" style="top:${y(n)}%"><span>${fmt(+n.toFixed(2))}</span></div>`).join('')+
+ Array.from({length:xTicks+1},(_,j)=>{
+  const idx=Math.round((times.length-1)*j/xTicks)
+  return `<div class="xgrid" style="left:${x(idx)}%"><span>${tm(times[idx])}</span></div>`
+ }).join('')
+ const lines=series.map(({color,values,dash},k)=>{
+  const d=values.map((a,j)=>(j===0?'M':'L')+(x(j)*10).toFixed(2)+' '+(y(a)*3).toFixed(2)).join(' ')
+  const fill=k===0?`<path d="${d} L1000 300 H0Z" fill="url(#glow${k})"/>`:''
+  return `<svg viewBox="0 0 1000 300" preserveAspectRatio="none" class="trace-line"><defs><linearGradient id="glow${k}" x1="0" y1="0" x2="0" y2="1"><stop stop-color="${color}" stop-opacity=".24"/><stop offset="1" stop-color="${color}" stop-opacity=".008"/></linearGradient></defs>${fill}<path d="${d}" fill="none" stroke="${color}" stroke-width="${dash?1.9:2.2}" stroke-linejoin="round" stroke-linecap="round" ${dash?'stroke-dasharray="6 5"':''} vector-effect="non-scaling-stroke"/></svg>`+
+  (r.example?values.map((a,j)=>`<span class="samplePt" style="top:${y(a)}%;left:${x(j)}%;--ink:${color}"></span>`).join(''):'')
+ }).join('')
+ const label=series.map(s=>`<span class="row"><em style="border-color:${s.color};border-top-style:${s.dash?'dashed':'solid'}"></em>${s.key}</span>`).join('')
+ const stat=(s,n)=>`<div><small class="muted">${s}</small><div class="statnum">${fmt(n)}</div></div>`
+ $('#chartBody').innerHTML=`<div class="spread KPI"><div class="flex stats"><div><small class="muted">${res.out===1?'':series[0].key.split(' · ')[0]+' · '}${r.live?'最新值':'期末值'}（${unit}）</small><div class="statnum latest" style="color:${lineColor}">${fmt(latest)}</div></div>
+ ${stat('最高值',Math.max(...v))}${stat('最低值',Math.min(...v))}${stat('均值',Math.round(v.reduce((a,b)=>a+b,0)/v.length))}</div>
+ <div class="legend">${label}</div></div>
+ <div class="plot-area" tabindex="0" role="group" aria-label="时序图，可点击曲线选择时刻，方向键调整时间">${grid}${lines}
+ <div class="markline" style="top:${y(latest)}%;--ink:${lineColor}"><span>${fmt(latest)}</span></div><div class="cross" hidden></div></div>`
+ const area=$('.plot-area'),cross=$('.cross')
+ function showPoint(j){
+  if(j<0){cross.hidden=true;return}
+  cross.hidden=false;cross.style.left=x(j)+'%'
+  cross.innerHTML=series.map(s=>`<span class="samplePt" style="left:0;top:${y(s.values[j])}%;--ink:${s.color}"></span>`).join('')+
+  `<div class="crossbox ${x(j)>62?'overleft':''}"><div class="row muted">${tm(times[j])} UTC</div>${series.map(s=>`<div class="spread"><span style="color:${s.color}">${s.key}</span><code>${fmt(s.values[j])} ${unit}</code></div>`).join('')}</div>`
+ }
+ const index=e=>Math.min(times.length-1,Math.max(0,Math.round((e.clientX-area.getBoundingClientRect().left)/area.clientWidth*(times.length-1))))
+ const chosen=times.indexOf(res.point)
+ showPoint(chosen)
+ area.onpointermove=e=>{res.hover=true;showPoint(index(e))}
+ area.onpointerleave=()=>{res.hover=false;showPoint(chosen)}
+ function pin(j){
+  res.hover=false
+  if(isFlowing())res.frozen=times.at(-1)
+  frozenAt(times[j]);refreshResults()
+ }
+ area.onclick=e=>pin(index(e))
+ area.onkeydown=e=>{
+  if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')return
+  e.preventDefault();pin(Math.min(times.length-1,Math.max(0,(chosen<0?times.length-1:chosen)+(e.key==='ArrowLeft'?-1:1))))
+  $('.plot-area').focus()
+ }
+ if($('#miniSeries')){
+  const all=fullTimes(r),data=seriesFor(r,all,f)[0].values
+  const a=Math.min(...data),b=Math.max(...data)
+  const points=data.map((z,j)=>j/240*1000+','+(30-27*(z-a)/(b-a||1))).join(' ')
+  $('#miniSeries').innerHTML=`<svg viewBox="0 0 1000 34" preserveAspectRatio="none"><polygon points="0,34 ${points} 1000,34" fill="#39629a55"/><polyline points="${points}" stroke="#719bd1" stroke-width="1" fill="none" vector-effect="non-scaling-stroke"/></svg>
+  <div class="window" style="left:${res.start}%;right:${100-res.end}%"></div>`
+  $('#rangeA').textContent=tm(times[0]);$('#rangeB').textContent=tm(times.at(-1))
+ }
+ const subset=chosen<0?times.slice(res.out===1||res.symbol!=='全部'?(r.live?-3:-2):-1).reverse().flatMap(t=>rowsAt(r,t)):rowsAt(r,times[chosen])
+ $('#pointData').innerHTML=`<div class="spread sampleHead"><div class="flex"><h3>${chosen<0?'最近数据':'选中时刻'}</h3>${chosen<0?`<small class="muted">${times.length} 个时刻 · UTC</small>`:button(tm(times[chosen])+' UTC '+i('x',14),'unpin','','btn small')}</div>
+ ${button('查看结果数据'+i('arrow-right',14),'resTab:0','','sm muted')}</div><div class="card scroll">${tableMarkup(subset,true)}</div>`
+}
+
+
+function referenceFor(id){
+ const v=currentRun().refs?.[id]??({0:3,1:2,3:1})[id]
+ return versionOf(id,v)
+}
+function lineage(){
+ const o=currentOutput(),r=currentRun(),time=res.point??displayEnd(),f=res.traceField??res.field
+ const items=sampleAt(r,time),total=items.reduce((s,v)=>s+v.market_value_cents,0)
+ const weight=f==='position',justPrice=res.out===2,stamp=f===o.time
+ const all=f==='strategy_market_value_cents'||f==='market_value_cents'
+ const useTrades=all||weight
+ const names={...moneyKeys,valuation_time:'估值时间',event_time:'事件时间',contract:'合约代码'}
+ const sourceName=stamp?'event_time':f==='contract'?'contract':weight?'contract, event_time':f==='contract_multiplier'?'contract_multiplier':all?'price_cents, contract_multiplier':'price_cents'
+ const nodes=[],edges=[]
+ const add=(key,col,y,title,sub,ic,color,lit=true,id=null)=>nodes.push({key,col,y,title,sub,ic,color,lit,id})
+ const link=(a,b,lit,offset=0)=>edges.push({a,b,lit,offset})
+ const srcNode=(id,row,sub,lit=true)=>{
+  const s=referenceFor(id)
+  add('s'+id,0,row,s.name,sub,groups[s.kind][1],s.kind,lit,id)
+ }
+ const idx=res.out===1?'sum':justPrice?'price':'mark'
+ if(justPrice){
+  srcNode(0,50,sourceName)
+  add('price',1,50,'行情投影','SELECT · '+f,'code-xml','violet')
+  link('s0','price',true)
+ }else{
+  srcNode(0,17,sourceName)
+  srcNode(1,50,'quantity_delta',useTrades)
+  srcNode(3,83,'initial_position',useTrades)
+  add('pos',1,50,'持仓对齐','SUM · ASOF JOIN','git-merge','blue')
+  add('mark',2,50,'合约市值',all?'market_value_cents':f,'code-xml','violet')
+  link('s0','pos',true,-17);link('s1','pos',useTrades);link('s3','pos',useTrades,17);link('pos','mark',true)
+  if(res.out===1){
+   add('sum',3,50,'策略汇总',stamp?'valuation_time':r.live?'SUM · 1 μs':'GROUP BY · SUM','sigma','gold')
+   link('mark','sum',true)
+  }
+ }
+ const cols=Math.max(...nodes.map(n=>n.col))+2
+ add('sink',cols-1,50,o.name,f,'file-output','mint');link(idx,'sink',true)
+ const sel=nodes.find(n=>n.key===res.node&&n.lit)||nodes.find(n=>n.key===idx)
+ const actual=items.filter(v=>res.symbol==='全部'||v.contract===res.symbol)
+ const trace=()=>actual.map(v=>{
+  if(sel.key==='s0')return [v.contract,'行情记录',`价格 ${fmt(v.price_cents)} 分　·　乘数 ${v.contract_multiplier}`]
+  if(sel.key==='s1')return [v.contract,'累计成交',`${v.delta} 手`]
+  if(sel.key==='s3')return [v.contract,'期初快照',`${v.initial} 手`]
+  if(stamp)return [v.contract,'取行情事件时间',eventTime(time)]
+  if(sel.key==='pos'&&useTrades)return [v.contract,`${v.initial} + (${v.delta})`,v.position+' 手']
+  if(all)return [v.contract,`${v.position} × ${fmt(v.price_cents)} × ${v.contract_multiplier}`,fmt(v.market_value_cents)+' 分']
+  return [v.contract,names[f],typeof v[f]==='number'?fmt(v[f]):v[f]]
+ })
+ let formula='',explain='',action=''
+ if(sel.id!==null){
+  const s=referenceFor(sel.id)
+  formula=s.key+' · v'+s.v
+  explain=sel.id===1?'先按合约累计成交数量，再按行情时间向后匹配。这里显示截至当前时刻的累计值。':sel.id===3?'按合约读取期初持仓快照。':justPrice?'从行情直接选择字段 '+sourceName+'。':'源字段 '+sourceName+'，按合约和事件时间关联。'
+  action=button('查看来源版本','sourceVersion:'+sel.id,'database','btn small')
+ }else{
+  const agg=sel.key==='sum'||sel.key==='sink'&&res.out===1
+  const pos=sel.key==='pos'&&useTrades
+  formula=stamp?'event_time → '+o.time:pos?'initial_position + cumulative_trade_delta':agg?'SUM(market_value_cents)':all?'position × price_cents × contract_multiplier':f
+  explain=agg&&!stamp?'同一估值时刻，所有合约的市值相加。':pos?'按合约回溯最近一次累计成交，加上期初持仓。':all?'将持仓手数、价格和合约乘数相乘，结果以分计。':'从上游直接传递所选字段。'
+  action=button('定位计算节点','editMetric:'+({sum:'total',pos:'align',price:'sql',mark:'sql',sink:res.out===0?'out':'total'})[sel.key],'arrow-up-right','btn small')
+ }
+ const colsName=justPrice?['数据源','字段选择','指标输出']:['数据源','时序关联','计算字段',...(res.out===1?[r.live?'窗口聚合':'分组聚合']:[]),'指标输出']
+ const resultText=stamp?tm(time):res.out===1?fmt(total)+' 分':actual.map(v=>v.contract+' '+(typeof v[f]==='number'?fmt(v[f]):v[f])).join('　')
+ return `<div class="spread tracebar"><div class="flex"><label class="row muted sm">追溯字段 ${select(o.cols,f,'id="traceField" aria-label="追溯字段"')}</label>${symbols()}</div>
+ <div class="row sm muted">${i('clock-3',15)}${tm(time)} UTC <span class="rule"></span> ${button('回到时序图','resTab:1','chart-line','bare')}</div></div>
+ <div class="card path-card"><div class="lanes" style="grid-template-columns:repeat(${cols},1fr)">${colsName.map(s=>'<span>'+s+'</span>').join('')}</div>
+ <div class="pathplot"><svg id="lineLinks" aria-hidden="true" data-edges="${esc(JSON.stringify(edges))}"></svg>
+ ${nodes.map(n=>`<button data-ref="${n.key}" data-act="traceNode:${n.key}" ${n.lit?'':'disabled'} class="line-node ${sel.key===n.key?'selected':''} ${n.key==='sink'?'sink':''}" style="left:${(n.col+.5)*100/cols}%;top:${n.y}%;width:min(204px,${76/cols}%)">
+ <div class="flex">${tile(n.ic,n.color,15)}<strong class="truncate">${esc(n.title)}</strong>${n.id!=null?'<small class="mono muted">v'+referenceFor(n.id).v+'</small>':''}</div>
+ <code class="muted truncate" title="${esc(n.sub)}">${esc(n.sub).replaceAll(', ','<br>').replaceAll('_','_<wbr>')}</code></button>`).join('')}</div></div>
+ <div class="spread sampleHead"><h3 class="flex">${esc(sel.title)} <span class="rule"></span><code class="mint">${esc(formula)}</code></h3>${action}</div>
+ <div class="card trace-detail"><div class="trace-summary"><small class="muted">${names[f]} · ${tm(time)}</small><strong>${esc(resultText)}</strong><span class="muted sm">${esc(explain)}</span></div>
+ <div class="scroll">${table(['合约','取值或计算过程','节点结果'],trace().map(row=>row.map(v=>'<code>'+esc(v)+'</code>')))}</div></div>`
+}
+function drawEdges(){
+ const svg=$('#lineLinks');if(!svg)return
+ const box=svg.getBoundingClientRect()
+ svg.innerHTML=JSON.parse(svg.dataset.edges).map(({a,b,lit,offset})=>{
+  const from=$('[data-ref="'+a+'"]').getBoundingClientRect(),to=$('[data-ref="'+b+'"]').getBoundingClientRect()
+  const x=from.right-box.left,y=from.top-box.top+from.height/2,u=to.left-box.left,v=to.top-box.top+to.height/2+offset
+  const d=(u-x)*.58,ink=lit?'#5adbb8':'#435061'
+  return `<g stroke="${ink}" fill="none"><path d="M${x} ${y} C${x+d} ${y} ${u-d} ${v} ${u-2} ${v}" stroke-width="1.8" ${lit?'':'stroke-dasharray="4 4"'}/><circle cx="${x+1}" cy="${y}" r="3" fill="${ink}"/><path d="M${u-6} ${v-4} L${u} ${v} L${u-6} ${v+4}" stroke-width="1.8"/></g>`
+ }).join('')
+}
+
+
+function drawResult(){
+ if(currentOutput().unknown)return
+ if(res.tab===2)drawEdges()
+ else if(res.tab===1)renderChart()
+ else populateTable()
+}
+function refreshResults(){
+ const detail=$('.resultpage .detail'),offset=detail?.scrollTop||0
+ res.hover=false;paint()
+ if(detail) $('.resultpage .detail').scrollTop=offset
+}
+function jumpToMetric(node){
+ const output=currentOutput()
+ if(output.mid!==state.metric)openMetric(output.mid)
+ state.lang=0;state.sel=node||(res.out===0?'out':'total');state.dock=true;state.wide=false
+ go('metric')
+}
+function showRunSource(id){
+ const s=referenceFor(id)
+ modal(esc(s.name)+' · v'+s.v,`<div class="stack">${info(res.run+' 使用的来源版本。「数据」中的当前版本为 v'+inputs[id].v+'。')}${table(['字段','类型','角色'],s.fields.map(f=>[esc(f.name),typeView(f.type),roleView(f.role)]))}</div>`,button('查看数据源','sourcePage:'+id,'arrow-up-right','btn primary'),'wizard')
+}
+document.addEventListener('click',e=>{
+ const el=e.target.closest('[data-act]');if(!el)return
+ const [a,b,contract]=el.dataset.act.split(':'),n=Number(b)
+ switch(a){
+  case 'outFold':if(res.closed.has(n))res.closed.delete(n);else res.closed.add(n);$('#outputTree').innerHTML=outputTree();return
+  case 'chooseOutput':chooseOutput(n);return
+  case 'chooseMode':if(Boolean(currentRun().live)===Boolean(n))return;setRun(visibleRuns(!!n)[0]);return
+  case 'resTab':setTab(n);return
+  case 'editMetric':jumpToMetric(b);return
+  case 'range':res.window=n;res.page=0;res.point=null;break
+  case 'follow':res.frozen=isFlowing()?displayEnd():null;res.point=null;res.page=0;break
+  case 'unpin':res.point=null;res.page=0;break
+  case 'trace':if(contract)res.symbol=contract;frozenAt(n);res.traceField=res.field;res.node=res.out===1?'sum':res.out===0?'mark':'price';setTab(2);return
+  case 'traceNode':res.node=b;break
+  case 'locateTime':if(contract)res.symbol=contract;frozenAt(n);setTab(1);return
+  case 'sourceVersion':showRunSource(n);return
+  case 'sourcePage':closeDialog();openSource(n);return
+  case 'sortRows':res.desc=!res.desc;res.page=0;break
+  case 'rowPage':if(isFlowing())res.frozen=displayEnd();res.page+=n;break
+  case 'downloadRows':exportRows();return
+  case 'resetPeriod':res.start=0;res.end=100;res.point=null;break
+  case 'enlarge':$('.resultpage').classList.toggle('larger');renderChart();return
+  default:return
+ }
+ refreshResults()
+})
+document.addEventListener('change',e=>{
+ const v=e.target.value
+ switch(e.target.id){
+  case 'selectRun':setRun(runs.find(r=>r.id===v));return
+  case 'selectSymbol':res.symbol=v;res.page=0;break
+  case 'valCol':res.field=v;res.traceField=v;break
+  case 'traceField':res.traceField=v;if(moneyKeys[v])res.field=v;res.node=res.out===1?'sum':res.out===0?'mark':'price';break
+  case 'compareBatch':res.comparison=e.target.checked;break
+  default:return
+ }
+ refreshResults()
+})
+document.addEventListener('input',e=>{
+ const v=e.target.value
+ if(e.target.id==='findOutput'){res.search=v;$('#outputTree').innerHTML=outputTree();return}
+ if(!['fromTime','toTime'].includes(e.target.id))return
+ if(e.target.id==='fromTime')e.target.value=res.start=Math.min(+v,res.end-3)
+ else e.target.value=res.end=Math.max(+v,res.start+3)
+ res.point=null;renderChart()
+})
+document.addEventListener('keydown',e=>{
+ if(e.key==='/'&&$('#findOutput')&&!dialog.open&&!e.target.closest('input,textarea,select')){e.preventDefault();$('#findOutput').focus()}
+ if(e.key==='Escape'&&$('.resultpage.larger')){$('.resultpage').classList.remove('larger');renderChart()}
+})
+window.addEventListener('resize',drawEdges)
+setInterval(()=>{
+ if(state.page!=='results'||currentOutput().unknown||res.tab===2||!isFlowing()||res.hover||dialog.open||document.hidden||document.activeElement?.closest('#bigTable,#pointData,.plot-area'))return
+ drawResult()
+},1000)
+
+
+function guide(){
+ modal('使用指南',`<div class="stack guide">
+ ${info('本地交互原型使用模拟数据和任务，修改仅在本次打开期间保留，刷新可重置。')}
+ <div><strong>1　接入数据</strong>在「数据」点击「接入数据源」，选择流式数据、数据表或文件。确认字段类型与空值规则，发布首个版本。</div>
+ <div><strong>2　定义指标</strong>从数据源详情点击「新建指标」，或在「计算」打开「策略市值」。可拖动画布和节点、点击节点查看配置、编辑 SQL 或切换至 Python。</div>
+ <div><strong>3　查看输出</strong>进入「输出」，选择指标输出和运行记录。实时图可暂停跟随，批处理图可对比前一批次。点击图上的一个时刻，再从表格或「数据血缘」查看计算过程。</div>
+ <small class="muted">按 / 搜索数据源，按 Esc 关闭弹窗。原型不会在本地执行 SQL 或 Python。</small></div>`,button('知道了','close','','btn primary'))
+}
+function openSource(id){
+ state.src=id;state.tab=state.preview=0;state.search='';state.collapsed.delete(inputs[id].kind);go('data')
+}
+function openMetric(id){
+ state.metric=id;state.expanded=new Set([bindings()[0]])
+ Object.assign(state,{lang:0,sel:'sql',result:0,output:0,zoom:1,panX:0,panY:0,wide:false,dock:true,fold:false})
+ closeDialog();go('metric')
+}
+function projects(){
+ modal('选择指标',`<div class="pick">${metrics.map((m,j)=>button(tile('workflow','mint')+`<span class="fill truncate">${esc(m.name)}</span><small class="muted">${m.stream?'流处理':'批处理'} · ${Object.keys(m.bindings).length} 个输入</small>`+i(state.metric===j?'check':'chevron-right',16,'mint'),'metric:'+j,'','')).join('')}</div>`,button('新建指标','newMetric','plus','btn primary'))
+}
+function bind(newItem=false,first=null){
+ const m=metric()
+ const selected=newItem?(first===null?[]:[first]):bindings()
+ const name=newItem?input('metricName','指标名称',first===null?'':inputs[first].name+'分析','placeholder="输入指标名称"'):''
+ const list=inputs.map(s=>{
+  const locked=!newItem&&m.example&&[0,1,3].includes(s.id)
+  const v=newItem?s.v:(m.bindings[s.id]||s.v)
+  return `<label>${tile(groups[s.kind][1],s.kind,17)}<div class="fill"><strong>${esc(s.name)}</strong>　<code class="muted">${esc(s.key)}</code></div>${tag('v'+v)}<input type="checkbox" name="bind" value="${s.id}" ${selected.includes(s.id)?'checked':''} ${locked?'disabled':''}></label>`
+ }).join('')
+ modal(newItem?'新建指标':'管理输入数据',`<div class="stack">${name}<div class="spread"><h3>选择输入数据</h3>${button('前往数据','goData','arrow-up-right','bare mint')}</div><div class="pick">${list}</div>
+ <small class="muted">${newItem?'选中的输入将固定到当前已发布版本。':'当前计算依赖的示例输入已锁定。新增输入可在计算图中查看字段。'}</small></div>`,cancel()+button(newItem?'创建并打开':'应用','applyBind:'+(newItem?'new':'edit'),'','btn primary'))
+}
+function applyBind(newItem){
+ const ids=$$('input[name=bind]:checked').map(c=>+c.value)
+ if(!ids.length)return err('至少选择一个输入')
+ const refs=Object.fromEntries(ids.map(id=>[id,newItem?inputs[id].v:(metric().bindings[id]||inputs[id].v)]))
+ const s=inputs[ids[0]]
+ if(newItem){
+  const name=$('#metricName').value.trim()
+  if(!name||metrics.some(m=>m.name===name))return err('请输入未被使用的指标名称')
+  metrics.push({name,bindings:refs,stream:ids.some(id=>inputs[id].kind==='stream'),sql:'SELECT *\nFROM '+s.key,python:`def calculate(inputs):\n    data = inputs["${s.key}"]\n    return {"output": data}`})
+  openMetric(metrics.length-1)
+ }else{
+  metric().bindings=refs;dirty();closeDialog();state.sel='src'+ids.at(-1)
+  state.dock=true;state.expanded=new Set([ids.at(-1)]);paint()
+ }
+}
+function inspectVersion(v){
+ const s=versionOf(state.src,v)
+ modal(esc(s.name)+' · v'+v,`<div class="card scroll">${table(['字段名','数据类型','允许空值','字段角色'],s.fields.map(f=>[esc(f.name),typeView(f.type),f.nullable?'是':'否',roleView(f.role)]))}</div>`,button('关闭','close'),'wizard')
+}
+function upgrade(id){
+ const prev=bound(id),cur=inputs[id],ok=compatible(prev,cur)
+ modal('检查版本变更',`<div class="stack">
+ <h3>${esc(cur.name)}　v${prev.v} → v${cur.v}</h3>
+ ${info(ok?'原有字段结构兼容。升级后需重新校验指标。':'部分字段已移除，或类型、角色、空值规则已更改。请先适配计算逻辑，本次保留原引用。',!ok)}
+ <div class="card scroll">${table(['字段','v'+prev.v,'v'+cur.v],Array.from(new Set([...prev.fields,...cur.fields].map(f=>f.name))).map(name=>[esc(name),...[prev,cur].map(s=>{
+  const f=s.fields.find(f=>f.name===name)
+  return f?`<code>${esc(f.type)}${f.nullable?' ?':''}</code> · ${esc(f.role)}`:'—'
+ })]))}</div></div>`,button('保留原版本','close')+(ok?button('升级至 v'+cur.v,'commitUpgrade:'+id,'','btn primary'):''),'wizard')
+}
+function editCode(){
+ const py=state.lang===1
+ modal(py?'编辑 Python 计算':'编辑 SQL 表达式',`<div class="stack"><textarea id="codeInput" aria-label="计算代码" spellcheck="false">${esc(metric()[py?'python':'sql'])}</textarea>
+ <small class="muted">本次修改保存在原型草稿中，不会执行代码或重新生成计算图。</small></div>`,cancel()+button('应用到草稿','setCode','','btn primary'),'codeModal')
+ $('#codeInput').focus()
+}
+function runtime(){
+ const m=metric()
+ modal('流处理运行配置',`<div class="grid">
+ ${input('graphId','计算图名称',m.graphId||'strategy-valuation')}
+ ${input('cp','检查点间隔（秒）',m.cp||30,'type="number" min="1"')}
+ ${dropdown('sink','输出格式',['Parquet','JSONL'],m.sink||'Parquet')}
+ ${input('sinkPath','输出目录',m.sinkPath||'./.calc-flow-output/')}
+ </div><br>${info('输入的事件时间和水位线由数据源版本提供。此处管理当前计算的输出和恢复设置。')}`,cancel()+button('应用配置','saveRuntime','','btn primary'))
+}
+function operatorDialog(j){
+ if(j===undefined){
+  modal('选择算子','<div class="pick">'+library.map(([t,ic,c],k)=>button(tile(ic,c)+esc(t)+i('chevron-right',16,'muted'),'op:'+k,'','')).join('')+'</div>')
+ }else{
+  const [name,img,color]=library[j]
+  const desc=['按行计算、投影或派生新字段。','使用 SQL 关联多个输入，进行聚合或投影。','按关联键与时间匹配最近一次事件。','按事件时间分窗后统计结果。','根据布尔条件筛选记录。'][j]
+  modal('算子说明',`<div class="stack"><h3 class="flex">${tile(img,color)}${name}</h3><p>${desc}</p><small class="muted">原型提供固定的示例图。实际编排时可从算子库拖入画布，连接输入与输出端口。</small></div>`,button('关闭','close')+(metric().example&&[1,2,3].includes(j)?button('定位示例节点','locate:'+['','sql','align','total'][j],'scan','btn primary'):''))
+ }
+}
+function dirty(){Object.assign(metric(),{saved:false,modified:true,changed:true})}
+function selectNode(id){
+ state.sel=id;state.dock=true;state.wide=false;state.lang=0;paint()
+}
+function run(draft=false){
+ const m=metric()
+ m.active=m.stream?!m.active:false
+ if(!draft)m.saved=true
+ m.ran=true;m.modified=false
+ recordRun(m,draft)
+ state.result=m.active?2:0;state.fold=false
+ paint()
+ toast(m.active?'模拟任务已启动':m.stream?'模拟任务已停止':draft?'已预览样本，未保存项目':'模拟批处理完成')
+}
+
+document.addEventListener('click',async e=>{
+ const el=e.target.closest('[data-act]')
+ if(!el)return
+ const [a,b]=el.dataset.act.split(':'),n=Number(b),m=metric()
+ switch(a){
+  case 'guide':guide();return
+  case 'close':closeDialog();return
+  case 'page':go(b);return
+  case 'src':openSource(n);return
+  case 'fold':
+   if(state.collapsed.has(b))state.collapsed.delete(b);else state.collapsed.add(b)
+   $('.tree').innerHTML=sideTree();return
+  case 'tab':case 'preview':state[a]=n;break
+  case 'copy':
+   try{await navigator.clipboard.writeText(src().key);toast('已复制数据源标识')}catch{toast('数据源标识为 '+src().key)}
+   return
+  case 'newSource':startEdit('new');return
+  case 'chooseKind':if(editing.s.kind!==b)startEdit('new',b);return
+  case 'schema':startEdit('schema');return
+  case 'editSource':startEdit('edit');return
+  case 'viewVersion':inspectVersion(n);return
+  case 'addField':case 'removeField':
+   gatherFields()
+   if(a==='addField')editing.s.fields.push({name:'field_'+(editing.s.fields.length+1),type:'string',role:roles[0],sample:'—',desc:'',nullable:true})
+   else {editing.s.fields.splice(n,1);editing.s.rows?.forEach(row=>row.splice(n,1))}
+   showEdit();if(a==='addField')$('.editable tbody tr:last-child input').select()
+   return
+  case 'backStep':if(editing.step===1)gatherFields();editing.step--;showEdit();return
+  case 'nextStep':nextStep();return
+  case 'fromSource':bind(true,state.src);return
+  case 'metric':openMetric(n);return
+  case 'projects':projects();return
+  case 'newMetric':bind(true);return
+  case 'goData':closeDialog();go('data');return
+  case 'bind':bind();return
+  case 'applyBind':applyBind(b==='new');return
+  case 'upgrade':upgrade(n);return
+  case 'commitUpgrade':m.bindings[n]=inputs[n].v;dirty();closeDialog();toast('引用已升级，请重新校验');break
+  case 'expand':
+   if(state.expanded.has(n))state.expanded.delete(n);else state.expanded.add(n)
+   break
+  case 'inspectSrc':selectNode('src'+n);return
+  case 'locate':closeDialog();selectNode(b);return
+  case 'node':selectNode(b);return
+  case 'op':operatorDialog(n);return
+  case 'operators':operatorDialog();return
+  case 'toggleDock':state.dock=!state.dock;break
+  case 'wide':state.wide=!state.wide;break
+  case 'toggleResult':state.fold=!state.fold;break
+  case 'zoom':
+   state.zoom=n?Math.min(1.9,Math.max(.32,state.zoom+n*.1)):state.zoom/Number($('.stage').dataset.scale)
+   sizeGraph();return
+  case 'arrange':m.layout={}
+  case 'fit':state.zoom=1;state.panX=state.panY=0;break
+  case 'lang':state.lang=n;break
+  case 'mode':
+   if(m.active)return toast('请先停止当前任务')
+   if(m.stream===!!n)return
+   m.stream=!!n;m.saved=false;state.result=0
+   toast(n?'流处理使用数据源的接入配置':'批处理使用固定样本快照');break
+  case 'result':state.result=n;state.fold=false;break
+  case 'output':openOutput(n);return
+  case 'code':editCode();return
+  case 'setCode':
+   if(!$('#codeInput').value.trim())return err('计算逻辑不能为空')
+   m[state.lang?'python':'sql']=$('#codeInput').value;dirty();closeDialog();toast('草稿已更新，示例结果保持不变');break
+  case 'runtime':runtime();return
+  case 'saveRuntime':
+   if(!/^[\w.-]+$/.test($('#graphId').value)||!(+$('#cp').value>=1)||!$('#sinkPath').value.trim())return err('请检查图名称、间隔和路径')
+   for(const name of ['graphId','cp','sink','sinkPath'])m[name]=$('#'+name).value
+   m.saved=false;closeDialog();toast('已应用运行配置');break
+  case 'run':run();return
+  case 'draft':run(true);return
+  case 'checkpoint':toast('已模拟请求检查点');return
+  case 'save':m.saved=true;toast('已保存至本次原型会话');break
+  case 'validate':m.modified=false;state.result=1;state.fold=false;toast('示例图结构校验通过，未执行代码');break
+  default:return
+ }
+ paint()
+})
+document.addEventListener('input',e=>{
+ if(e.target.id==='search'){state.search=e.target.value;$('.tree').innerHTML=sideTree()}
+ if(e.target.id==='nodeTitle'){
+  metric().nodeName=e.target.value.trim();metric().saved=false;$('#saveStatus').textContent='未保存'
+  const b=$('.node[data-id=sql] b')
+  if(b)b.textContent=metric().nodeName||'计算逻辑'
+ }
+ if(e.target.id==='rows')$('#rowcount').value=Math.max(0,e.target.value.trim().split('\n').length-1)+' 行'
+})
+document.addEventListener('change',e=>{
+ const v=e.target.value
+ if(e.target.id==='period'){state.period=+v;paint()}
+
+ if(e.target.id==='format'&&editing){
+  readConfig()
+  const s=editing.s
+  if(s.kind==='stream'){s.path=v==='Kafka'?'market.depth':'./data/replay/';s.encoding=v==='Kafka'?'JSON':'Parquet'}
+  if(v==='已有库表')s.path='public.positions'
+  if(s.kind==='file')s.path=s.path.replace(/\.[a-z0-9]+$/i,'')+'.'+(v==='Arrow IPC'?'arrow':v.toLowerCase())
+  showEdit()
+ }
+})
+document.addEventListener('keydown',e=>{
+ if(e.key==='/'&&$('#search')&&!dialog.open&&!e.target.closest('input,textarea,select')){e.preventDefault();$('#search').focus()}
+ if(e.key==='Escape'&&state.wide&&!dialog.open){state.wide=false;paint()}
+})
+dialog.addEventListener('cancel',()=>editing=null)
+paint()
+
+</script>
+</body>
+</html>

@@ -22,14 +22,14 @@ describe('DataSourceDialog', () => {
   it('focuses the local editor and confirms valid inline JSON once', async () => {
     const props = renderDialog();
     const editor = screen.getByRole('textbox', {
-      name: 'Data source data for sample',
+      name: '数据源内容 sample',
     });
 
     await waitFor(() => expect(editor).toHaveFocus());
     fireEvent.change(editor, { target: { value: '[{"value":2}]' } });
 
     expect(props.onConfirm).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认' }));
 
     expect(props.onConfirm).toHaveBeenCalledOnce();
     expect(props.onConfirm).toHaveBeenCalledWith('[{"value":2}]');
@@ -39,17 +39,17 @@ describe('DataSourceDialog', () => {
   it('keeps invalid inline JSON local and associates the error with the editor', () => {
     const props = renderDialog();
     const editor = screen.getByRole('textbox', {
-      name: 'Data source data for sample',
+      name: '数据源内容 sample',
     });
     fireEvent.change(editor, { target: { value: '[{' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认' }));
 
     expect(props.onConfirm).not.toHaveBeenCalled();
     expect(props.onDismiss).not.toHaveBeenCalled();
     expect(editor).toHaveValue('[{');
     expect(editor).toHaveAttribute('aria-invalid', 'true');
-    expect(editor).toHaveAccessibleDescription('Invalid inline JSON');
-    expect(screen.getByRole('dialog', { name: 'Edit data source sample' }))
+    expect(editor).toHaveAccessibleDescription('内嵌 JSON 格式无效');
+    expect(screen.getByRole('dialog', { name: '编辑数据源 sample' }))
       .toBeInTheDocument();
   });
 
@@ -58,27 +58,27 @@ describe('DataSourceDialog', () => {
     (format) => {
       const props = renderDialog({ format });
       const editor = screen.getByRole('textbox', {
-        name: 'Data source data for sample',
+        name: '数据源内容 sample',
       });
       fireEvent.change(editor, { target: { value: 'not parsed {{' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+      fireEvent.click(screen.getByRole('button', { name: '确认' }));
 
       expect(props.onConfirm).toHaveBeenCalledWith('not parsed {{');
-      expect(screen.queryByText('Invalid inline JSON')).not.toBeInTheDocument();
+      expect(screen.queryByText('内嵌 JSON 格式无效')).not.toBeInTheDocument();
     },
   );
 
   it.each([
     {
-      path: 'Cancel',
+      path: '取消',
       dismiss: () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        fireEvent.click(screen.getByRole('button', { name: '取消' }));
       },
     },
     {
       path: 'close button',
       dismiss: () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Close data source editor' }));
+        fireEvent.click(screen.getByRole('button', { name: '关闭数据源编辑器' }));
       },
     },
     {
@@ -124,8 +124,8 @@ describe('DataSourceDialog', () => {
 
   it('contains forward and reverse sequential focus inside the dialog', () => {
     renderDialog();
-    const close = screen.getByRole('button', { name: 'Close data source editor' });
-    const confirm = screen.getByRole('button', { name: 'Confirm' });
+    const close = screen.getByRole('button', { name: '关闭数据源编辑器' });
+    const confirm = screen.getByRole('button', { name: '确认' });
 
     confirm.focus();
     fireEvent.keyDown(confirm, { key: 'Tab' });

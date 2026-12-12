@@ -162,7 +162,7 @@ describe('useJobEvents', () => {
         busy={false} onCheckpoint={vi.fn()} onShutdown={vi.fn()} onCancel={vi.fn()} />
     );
     const view = render(panel());
-    expect(screen.getAllByText('No comparison yet').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('暂无对比').length).toBeGreaterThan(0);
     const second = {
       ...first, sequence: 5, timestamp: '2026-01-01T00:00:05Z',
       stream_joins: [{ ...join, left: {
@@ -182,7 +182,7 @@ describe('useJobEvents', () => {
     const regular = within(screen.getByRole('article', { name: 'Join · join' }));
     const temporal = within(screen.getByRole('article', { name: 'ASOF · join' }));
     expect(regular.getByText('+18446744073709551615')).toBeVisible();
-    expect(regular.getByText('Unsafe integer')).toBeVisible();
+    expect(regular.getByText('超出安全整数范围')).toBeVisible();
     expect(regular.queryByText('+9007199254740992')).toBeNull();
     expect(temporal.getByText('+18446744073709551615')).toBeVisible();
     await act(async () => {
@@ -195,7 +195,7 @@ describe('useJobEvents', () => {
     expect(temporal.queryByText(first.timestamp)).toBeNull();
     expect(temporal.getByText(second.timestamp)).toBeVisible();
     expect(regular.getByText('+18446744073709551615')).toBeVisible();
-    expect(screen.getByText(/Samples stale/)).toBeVisible();
+    expect(screen.getByText(/样本已过期/)).toBeVisible();
     expect(source.close).toHaveBeenCalledOnce();
     rerender({ id: 'job-1', active: false });
     view.rerender(panel());

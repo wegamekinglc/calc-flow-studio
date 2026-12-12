@@ -5,7 +5,7 @@ const sessionUrl = `${process.env.STUDIO_E2E_API_URL ?? 'http://127.0.0.1:8765/a
 async function launchTokenHeaders(
   request: APIRequestContext,
 ): Promise<Record<string, string>> {
-  const response = await request.get(sessionUrl);
+  const response = await request.get(sessionUrl, { maxRetries: 1 });
   if (!response.ok()) {
     throw new Error(`Studio session request failed: ${response.status()}`);
   }

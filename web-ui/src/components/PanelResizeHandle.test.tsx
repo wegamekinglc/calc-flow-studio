@@ -8,7 +8,7 @@ describe('PanelResizeHandle', () => {
     const onChange = vi.fn();
     render(
       <PanelResizeHandle
-        label="Resize Toolbox"
+        label="调整输入区宽度"
         value={300}
         min={200}
         max={340}
@@ -17,7 +17,7 @@ describe('PanelResizeHandle', () => {
         onReset={vi.fn()}
       />,
     );
-    const separator = screen.getByRole('separator', { name: 'Resize Toolbox' });
+    const separator = screen.getByRole('separator', { name: '调整输入区宽度' });
 
     fireEvent.pointerDown(separator, { pointerId: 1, clientX: 100 });
     fireEvent.pointerMove(separator, { pointerId: 1, clientX: 140 });
@@ -53,7 +53,7 @@ describe('PanelResizeHandle', () => {
     const onReset = vi.fn();
     render(
       <PanelResizeHandle
-        label="Resize Toolbox"
+        label="调整输入区宽度"
         value={300}
         min={200}
         max={400}
@@ -62,7 +62,7 @@ describe('PanelResizeHandle', () => {
         onReset={onReset}
       />,
     );
-    const separator = screen.getByRole('separator', { name: 'Resize Toolbox' });
+    const separator = screen.getByRole('separator', { name: '调整输入区宽度' });
 
     expect(separator).toHaveAttribute('aria-orientation', 'vertical');
     expect(separator).toHaveAttribute('aria-valuemin', '200');

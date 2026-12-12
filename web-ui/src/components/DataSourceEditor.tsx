@@ -27,7 +27,7 @@ export interface DataSourceEditorProps {
 }
 
 const SOURCE_FORMAT_LABELS: Record<DataSourceFormat, string> = {
-  inline_json: 'Inline JSON',
+  inline_json: '内嵌 JSON',
   json: 'JSON / JSONL',
   csv: 'CSV',
   arrow_ipc: 'Arrow IPC',
@@ -51,7 +51,7 @@ const DATA_PREVIEW_LIMIT = 240;
 
 const dataPreview = (dataText: string): string => {
   const normalized = dataText.trim();
-  if (!normalized) return 'No data';
+  if (!normalized) return '暂无数据';
   return normalized.length > DATA_PREVIEW_LIMIT
     ? `${normalized.slice(0, DATA_PREVIEW_LIMIT)}…`
     : normalized;
@@ -120,14 +120,14 @@ export function DataSourceEditor({
   return (
     <section className="data-source-editor" aria-labelledby="data-source-heading">
       <div className="data-source-heading">
-        <span className="eyebrow" id="data-source-heading">Data sources</span>
+        <span className="eyebrow" id="data-source-heading">项目输入</span>
         <button className="text-button" type="button" disabled={busy} onClick={onAdd}>
-          Add data source
+          添加数据源
         </button>
       </div>
       {!sources.length && (
         <p className="data-source-empty">
-          Add one data source for every external graph input.
+          请为每个外部输入添加一个数据源。
         </p>
       )}
       <div className="data-source-list">
@@ -144,19 +144,19 @@ export function DataSourceEditor({
           return (
             <article className="data-source-card" key={draft?.key ?? `${source.id}-${number}`}>
               <header>
-                <strong>{source.id || `Source ${number}`}</strong>
+                <strong>{source.id || `数据源 ${number}`}</strong>
                 <button
                   className="icon-button"
                   type="button"
                   disabled={busy}
-                  aria-label={`Remove source ${number}`}
+                  aria-label={`移除数据源 ${number}`}
                   onClick={() => onRemove(index)}
                 >
-                  Remove
+                  移除
                 </button>
               </header>
               <label>
-                Source ID {number}
+                数据源标识 {number}
                 <input
                   disabled={busy}
                   value={source.id}
@@ -164,7 +164,7 @@ export function DataSourceEditor({
                 />
               </label>
               <label>
-                Graph input {number}
+                输入端口 {number}
                 <input
                   disabled={busy}
                   value={source.input}
@@ -172,7 +172,7 @@ export function DataSourceEditor({
                 />
               </label>
               <label>
-                Format {number}
+                格式 {number}
                 <select
                   disabled={busy}
                   value={source.format}
@@ -188,32 +188,32 @@ export function DataSourceEditor({
               <div className="data-source-data">
                 <div
                   className="data-source-preview"
-                  aria-label={`Data ${number} preview`}
+                  aria-label={`数据 ${number} 预览`}
                 >
-                  <span>Data {number}</span>
+                  <span>数据 {number}</span>
                   <pre>{dataPreview(draft?.dataText ?? '')}</pre>
                 </div>
                 <button
                   className="ghost-button data-source-edit-button"
                   type="button"
                   disabled={busy || editorPending || !draft}
-                  aria-label={`Edit data source ${sourceLabel}`}
+                  aria-label={`编辑数据源 ${sourceLabel}`}
                   aria-invalid={Boolean(draft?.error)}
                   aria-describedby={draft?.error ? errorId : undefined}
                   onClick={(event) => openEditor(index, event)}
                 >
-                  Edit data
+                  编辑数据
                 </button>
               </div>
               {draft?.error && (
                 <p className="data-source-error" id={errorId}>{draft.error}</p>
               )}
               <label className="file-button">
-                Load file
+                加载文件
                 <input
                   type="file"
                   disabled={busy || dialogOwnsSource}
-                  aria-label={`Load file ${number}`}
+                  aria-label={`加载文件 ${number}`}
                   accept={SOURCE_FILE_ACCEPT[format]}
                   onChange={(event) => {
                     const file = event.target.files?.[0];
@@ -224,11 +224,11 @@ export function DataSourceEditor({
               </label>
               {onImportParquet && draft && (
                 <label className="file-button">
-                  Import Parquet
+                  导入 Parquet
                   <input
                     type="file"
                     accept=".parquet,application/vnd.apache.parquet"
-                    aria-label={`Import Parquet ${number}`}
+                    aria-label={`导入 Parquet ${number}`}
                     disabled={busy || editorPending}
                     onChange={(event) => {
                       const file = event.target.files?.[0];

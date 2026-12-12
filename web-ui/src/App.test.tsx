@@ -106,17 +106,23 @@ const delayedTextFile = (name: string) => {
   return { file, resolve: (value: string) => resolve(value) };
 };
 
+const openManagement = () => fireEvent.click(screen.getByRole('button', { name: /^管理指标 / }));
+const openSettings = () => fireEvent.click(screen.getByRole('button', { name: '运行配置' }));
+const closeSettings = () => fireEvent.click(screen.getByRole('button', { name: '完成' }));
+const monitor = () => fireEvent.click(screen.getByRole('button', { name: '任务监控' }));
+const waitForStudio = async () => waitFor(() => expect(screen.getByRole('button', {name:'保存'})).toBeEnabled());
+
 const commitDataSourceText = (sourceLabel: string, dataText: string) => {
   fireEvent.click(
-    screen.getByRole('button', { name: `Edit data source ${sourceLabel}` }),
+    screen.getByRole('button', { name: `编辑数据源 ${sourceLabel}` }),
   );
   fireEvent.change(
     screen.getByRole('textbox', {
-      name: `Data source data for ${sourceLabel}`,
+      name: `数据源内容 ${sourceLabel}`,
     }),
     { target: { value: dataText } },
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+  fireEvent.click(screen.getByRole('button', { name: '确认' }));
 };
 
 const stubProjectSaving = (
@@ -181,11 +187,13 @@ describe('Calc Flow Studio', () => {
     });
     vi.stubGlobal('fetch', withSession(request));
     render(<App />);
-    await waitFor(() => expect(screen.getByRole('tab', { name: 'SQL' })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('tab', { name: '计算图 · SQL' })).toBeEnabled());
+    openSettings();
     commitDataSourceText('sample', '[{"a":4,"b":5}]');
-    fireEvent.change(screen.getByLabelText('DataFusion expression'), { target: { value: 'total = a * b' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Preview draft' }));
-    const locate = await screen.findByRole('button', { name: 'Locate calculate' });
+    closeSettings();
+    fireEvent.change(screen.getByLabelText('计算表达式'), { target: { value: 'total = a * b' } });
+    fireEvent.click(screen.getByRole('button', { name: '预览草稿' }));
+    const locate = await screen.findByRole('button', { name: '定位 calculate' });
     expect(locate).toBeEnabled();
     const writes = request.mock.calls.filter(([, init]) => init?.method && init.method !== 'GET');
     expect(writes).toHaveLength(1);
@@ -198,26 +206,30 @@ describe('Calc Flow Studio', () => {
     expect(payload.project.graph.nodes[0].operator.expression).toBe('total = a * b');
     expect(payload.project.data_sources[0].data).toEqual([{ a: 4, b: 5 }]);
     if (saved) {
-      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-      await screen.findByText('Project saved');
+      fireEvent.click(screen.getByRole('button', { name: '保存' }));
+      await screen.findByText('指标已保存');
       expect(locate).toBeEnabled();
     }
+    openSettings();
     commitDataSourceText('sample', '[{"a":7,"b":8}]');
-    expect(screen.getByText('From an earlier draft')).toBeInTheDocument();
+    closeSettings();
+    expect(screen.getByText('来自先前草稿')).toBeInTheDocument();
     expect(locate).toBeDisabled();
   });
 
   it('builds the edited Python draft before preview and stops on a build error', async () => {
-    const project = { ...blankProject(), name: 'Saved' };
+    const project = { ...blankProject(), name: '已保存' };
     const { compile, save } = stubProjectSaving([project], () => response({ detail: 'Bad build' }, 422));
     const start = vi.spyOn(api, 'startPreview');
     render(<App />);
-    await waitFor(() => expect(screen.getByLabelText('Project name')).toHaveValue('Saved'));
+    openManagement();
+    await waitFor(() => expect(screen.getByLabelText('指标名称')).toHaveValue('已保存'));
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
     fireEvent.click(screen.getByRole('tab', { name: 'Python' }));
-    const editor = EditorView.findFromDOM(await screen.findByLabelText('Python project code'));
+    const editor = EditorView.findFromDOM(await screen.findByLabelText('Python 指标代码'));
     if (!editor) throw new Error('Python project editor missing');
     act(() => editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: 'broken' } }));
-    fireEvent.click(screen.getByRole('button', { name: 'Preview draft' }));
+    fireEvent.click(screen.getByRole('button', { name: '预览草稿' }));
     await screen.findByText('Bad build');
     expect(compile).toHaveBeenCalledWith(expect.objectContaining({ id: project.id }), 'broken');
     expect(save).not.toHaveBeenCalled();
@@ -231,14 +243,16 @@ describe('Calc Flow Studio', () => {
       result: { metadata: {}, outputs: {}, node_timings: {}, datafusion_metrics: [] },
     });
     act(() => editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: 'fixed' } }));
-    fireEvent.click(screen.getByRole('button', { name: 'Preview draft' }));
-    await screen.findByText('completed');
+    fireEvent.click(screen.getByRole('button', { name: '预览草稿' }));
+    await screen.findByText('已完成');
     expect(compile).toHaveBeenLastCalledWith(expect.objectContaining({ id: project.id }), 'fixed');
     expect(start).toHaveBeenCalledWith(project.id, built);
     expect(save).not.toHaveBeenCalled();
-    expect(screen.getByLabelText('Project')).toHaveValue(project.id);
+    openManagement();
+    expect(screen.getByLabelText('选择指标')).toHaveValue(project.id);
     act(() => editor.dispatch({ changes: { from: 0, insert: '#' } }));
-    expect(screen.getByText('From an earlier draft')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+    expect(screen.getByText('来自先前草稿')).toBeVisible();
   });
 
   it.each(['cancel', 'switch'])('isolates a late draft poll after %s from the next result', async (action) => {
@@ -256,24 +270,25 @@ describe('Calc Flow Studio', () => {
     const poll = vi.spyOn(api, 'preview').mockImplementation(() => new Promise((resolve) => { resolveLate = resolve; }));
     const cancel = vi.spyOn(api, 'cancelPreview');
     render(<App />);
-    const preview = screen.getByRole('button', { name: 'Preview draft' });
+    const preview = screen.getByRole('button', { name: '预览草稿' });
     await waitFor(() => expect(preview).toBeEnabled());
     fireEvent.click(preview);
     await waitFor(() => expect(poll).toHaveBeenCalledWith('first', expect.any(AbortSignal)));
     const first = { ...base, id: 'first', project_id: at(start.mock.calls)[0], finished_at: 'end' };
     if (action === 'cancel') {
       cancel.mockResolvedValue({ ...first, status: 'cancelled' });
-      fireEvent.click(screen.getByRole('button', { name: 'Cancel batch' }));
-      await screen.findByText('cancelled');
+      fireEvent.click(screen.getByRole('button', { name: '取消批处理' }));
+      await screen.findByText('已取消');
       expect(cancel).toHaveBeenCalledWith('first');
     } else {
-      fireEvent.click(screen.getByRole('button', { name: 'New' }));
+      openManagement();
+      fireEvent.click(screen.getByRole('button', { name: '新建指标' }));
     }
     expect(at(poll.mock.calls)[1]?.aborted).toBe(true);
     fireEvent.click(preview);
-    await screen.findByText('completed');
+    await screen.findByText('已完成');
     await act(async () => resolveLate({ ...first, status: 'failed', error: 'late failure' }));
-    expect(screen.getByText('completed')).toBeInTheDocument();
+    expect(screen.getByText('已完成')).toBeInTheDocument();
     expect(screen.queryByText('late failure')).toBeNull();
   });
 
@@ -308,11 +323,15 @@ describe('Calc Flow Studio', () => {
     });
     vi.stubGlobal('fetch', withSession(fetchMock));
     render(<App />);
-    await screen.findByText('Build the flow');
+    await waitForStudio();
+    openSettings();
     commitDataSourceText('sample', '[{"a":10,"b":3}]');
-    const run = screen.getByRole('button', { name: 'Run batch' });
+    closeSettings();
+    const run = screen.getByRole('button', { name: '运行批处理' });
     expect(run).toBeEnabled();
     fireEvent.click(run);
+    await screen.findByText("已完成");
+    monitor();
     expect(await screen.findByRole('cell', { name: '13' })).toBeInTheDocument();
     expect(savedProject.data_sources[0]?.data).toEqual([{ a: 10, b: 3 }]);
     expect(run).toBeEnabled();
@@ -395,30 +414,35 @@ describe('Calc Flow Studio', () => {
     vi.stubGlobal('fetch', withSession(fetchMock));
     render(<App />);
 
-    const picker = screen.getByRole('button', { name: 'Load example' });
-    const name = screen.getByLabelText('Project name');
-    const batchMode = screen.getByRole('button', { name: 'Batch' });
-    const streamMode = screen.getByRole('button', { name: 'Stream' });
+    openManagement();
+    const picker = screen.getByRole('button', { name: '加载示例' });
+    const name = screen.getByLabelText('指标名称');
+    const batchMode = screen.getByRole('button', { name: '批处理' });
+    const streamMode = screen.getByRole('button', { name: '流处理' });
     const exampleRequests = () => fetchMock.mock.calls.filter(([path]) => String(path).includes('?mode='));
     await waitFor(() => expect(picker).toBeEnabled());
     expect(name).toHaveValue('Saved flow');
 
     fireEvent.click(picker);
-    fireEvent.click(screen.getByRole('button', { name: 'Strategy market value · SQL (batch)' }));
-    await waitFor(() => expect(name).toHaveValue(sqlExample.name));
-    expect(screen.getByLabelText('Source ID 1')).toHaveValue('market_quotes');
-    expect(screen.getByRole('button', { name: 'Run batch' })).toBeEnabled();
-    expect(screen.getByText('Switching modes opens a fresh copy of this example.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '策略市值 · 批处理' }));
+    openManagement();
+    await waitFor(() => expect(screen.getByLabelText('指标名称')).toHaveValue(sqlExample.name));
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+    openSettings();
+    expect(screen.getByLabelText('数据源标识 1')).toHaveValue('market_quotes');
+    expect(screen.getByRole('button', { name: '运行批处理' })).toBeEnabled();
+    expect(screen.getByText('切换模式时会重新加载示例。')).toBeInTheDocument();
+    closeSettings();
 
-    fireEvent.keyDown(screen.getByRole('tab', { name: 'SQL' }), { key: 'ArrowRight' });
-    const editor = await screen.findByLabelText('Python project code');
+    fireEvent.keyDown(screen.getByRole('tab', { name: '计算图 · SQL' }), { key: 'ArrowRight' });
+    const editor = await screen.findByLabelText('Python 指标代码');
     const editorView = EditorView.findFromDOM(editor);
     if (!editorView) throw new Error('Python project editor missing');
     expect(editorView.state.doc.toString()).toBe(starterCode);
     act(() => editorView.dispatch({
       changes: { from: 0, to: editorView.state.doc.length, insert: editedCode },
     }));
-    expect(screen.getByRole('button', { name: 'Build & run batch' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: '构建并运行批处理' })).toBeEnabled();
 
     fireEvent.click(batchMode);
     expect(exampleRequests()).toHaveLength(1);
@@ -427,21 +451,23 @@ describe('Calc Flow Studio', () => {
     fireEvent.click(streamMode);
     expect(exampleRequests()).toHaveLength(2);
     await act(async () => finishStreaming(await response(streamExample)));
-    await waitFor(() => expect(name).toHaveValue(streamExample.name));
+    openManagement();
+    await waitFor(() => expect(screen.getByLabelText('指标名称')).toHaveValue(streamExample.name));
     expect(streamMode).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('tab', { name: 'Python' })).toHaveAttribute('aria-selected', 'true');
-    expect(EditorView.findFromDOM(screen.getByLabelText('Python project code'))?.state.doc.toString()).toBe(editedCode);
-    expect(screen.getByRole('button', { name: 'Build & start job' })).toBeEnabled();
-    expect(screen.queryByLabelText('Source ID 1')).not.toBeInTheDocument();
+    expect(EditorView.findFromDOM(screen.getByLabelText('Python 指标代码'))?.state.doc.toString()).toBe(editedCode);
+    expect(screen.getByRole('button', { name: '构建并启动任务' })).toBeEnabled();
+    expect(screen.queryByLabelText('数据源标识 1')).not.toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Saved flow' })).toBeInTheDocument();
 
     const builds = () => fetchMock.mock.calls.filter(([path]) => path === '/api/v3/python/compile');
     expect(builds()).toHaveLength(0);
     const saves = () => fetchMock.mock.calls.filter(([path, init]) => path === '/api/v3/projects' && init?.method === 'POST');
     const validations = () => fetchMock.mock.calls.filter(([path]) => path === `/api/v3/projects/${streamExample.id}/validate`);
-    fireEvent.change(name, { target: { value: 'Edited strategy valuation' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Build & validate' }));
-    await screen.findByText('Graph compiled successfully');
+    fireEvent.change(screen.getByLabelText('指标名称'), { target: { value: 'Edited strategy valuation' } });
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+    fireEvent.click(screen.getByRole('button', { name: '构建并校验' }));
+    await screen.findByText('计算图编译通过');
     expect(saves()).toHaveLength(0);
     expect(JSON.parse(String(validations()[0]?.[1]?.body))).toMatchObject({
       project: { id: streamExample.id, name: 'Edited strategy valuation' },
@@ -452,12 +478,12 @@ describe('Calc Flow Studio', () => {
       project: { id: streamExample.id, runtime: { mode: 'stream' } },
     });
 
-    const streamEditor = EditorView.findFromDOM(screen.getByLabelText('Python project code'));
+    const streamEditor = EditorView.findFromDOM(screen.getByLabelText('Python 指标代码'));
     if (!streamEditor) throw new Error('Streaming Python project editor missing');
     act(() => streamEditor.dispatch({
       changes: { from: 0, to: streamEditor.state.doc.length, insert: 'invalid' },
     }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
     await screen.findByText('Invalid Python draft');
     expect(saves()).toHaveLength(0);
 
@@ -465,8 +491,8 @@ describe('Calc Flow Studio', () => {
     act(() => streamEditor.dispatch({
       changes: { from: 0, to: streamEditor.state.doc.length, insert: latestCode },
     }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await screen.findByText('Project saved');
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    await screen.findByText('指标已保存');
     expect(builds()).toHaveLength(3);
     expect(JSON.parse(String(builds()[2]?.[1]?.body)).source).toBe(latestCode);
     expect(saves()).toHaveLength(1);
@@ -477,8 +503,8 @@ describe('Calc Flow Studio', () => {
       graph: { name: 'updated_graph' },
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Build & validate' }));
-    await screen.findByText('Graph compiled successfully');
+    fireEvent.click(screen.getByRole('button', { name: '构建并校验' }));
+    await screen.findByText('计算图编译通过');
     expect(builds()).toHaveLength(4);
     expect(validations()[1]?.[1]?.body).toBeUndefined();
   });
@@ -490,17 +516,21 @@ describe('Calc Flow Studio', () => {
       ...project, graph: { ...project.graph, name: 'starter_build' },
     }));
     render(<App />);
-    const name = screen.getByLabelText('Project name');
+    openManagement();
+    const name = screen.getByLabelText('指标名称');
     await waitFor(() => expect(name).toHaveValue(first.name));
     fireEvent.click(screen.getByRole('tab', { name: 'Python' }));
-    await screen.findByLabelText('Python project code');
-    fireEvent.change(screen.getByLabelText('Project'), { target: { value: second.id } });
-    await waitFor(() => expect(name).toHaveValue(second.name));
+    await screen.findByLabelText('Python 指标代码');
+    fireEvent.change(screen.getByLabelText('选择指标'), { target: { value: second.id } });
+    openManagement();
+    await waitFor(() => expect(screen.getByLabelText('指标名称')).toHaveValue(second.name));
+openManagement();
 
     const renamed = 'Renamed SQL workspace';
-    fireEvent.change(name, { target: { value: renamed } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await screen.findByText('Project saved');
+    fireEvent.change(screen.getByLabelText('指标名称'), { target: { value: renamed } });
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    await screen.findByText('指标已保存');
 
     expect(save).toHaveBeenCalledExactlyOnceWith({ ...second, name: renamed });
     expect(compile).not.toHaveBeenCalled();
@@ -530,26 +560,27 @@ describe('Calc Flow Studio', () => {
     save.mockReturnValueOnce(saving);
     vi.stubGlobal('EventSource', FakeEventSource);
     render(<App />);
-    const cancel = await screen.findByRole('button', { name: 'Cancel job' });
-    const name = screen.getByLabelText('Project name');
-    const graphName = screen.getByLabelText('Graph name');
+    const cancel = await screen.findByRole('button', { name: '取消任务' });
+    openManagement();
+    const name = () => { openManagement(); return screen.getByLabelText('指标名称'); };
+    const graphName = () => { openSettings(); return screen.getByLabelText('计算图名称'); };
     fireEvent.click(screen.getByRole('tab', { name: 'Python' }));
-    await screen.findByLabelText('Python project code');
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByLabelText('Python 指标代码');
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
     await waitFor(() => expect(compile).toHaveBeenCalledOnce());
 
-    expect(name).toBeDisabled();
-    expect(graphName).toBeDisabled();
+    expect(name()).toBeDisabled();
+    expect(graphName()).toBeDisabled();
     expect(cancel).toBeEnabled();
     await act(async () => finishCompile(await response(project)));
     await waitFor(() => expect(save).toHaveBeenCalledOnce());
-    expect(name).toBeDisabled();
-    expect(graphName).toBeDisabled();
+    expect(name()).toBeDisabled();
+    expect(graphName()).toBeDisabled();
 
     await act(async () => finishSave(await response(project)));
-    await screen.findByText('Project saved');
-    expect(name).toBeEnabled();
-    expect(graphName).toBeEnabled();
+    await screen.findByText('指标已保存');
+    expect(name()).toBeEnabled();
+    expect(graphName()).toBeEnabled();
     expect(cancel).toBeEnabled();
     expect(at(FakeEventSource.instances).close).not.toHaveBeenCalled();
   });
@@ -563,23 +594,25 @@ describe('Calc Flow Studio', () => {
       })),
     }));
     render(<App />);
-    await waitFor(() => expect(screen.getByLabelText('Project name')).toHaveValue(project.name));
+    openManagement();
+    await waitFor(() => expect(screen.getByLabelText('指标名称')).toHaveValue(project.name));
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
     fireEvent.click(screen.getByRole('tab', { name: 'Python' }));
-    const editor = EditorView.findFromDOM(await screen.findByLabelText('Python project code'));
+    const editor = EditorView.findFromDOM(await screen.findByLabelText('Python 指标代码'));
     if (!editor) throw new Error('Python project editor missing');
     const source = `${editor.state.doc.toString()}\n# Preserve my updated draft`;
     act(() => editor.dispatch({
       changes: { from: 0, to: editor.state.doc.length, insert: source },
     }));
 
-    const saveButton = screen.getByRole('button', { name: 'Save' });
+    const saveButton = screen.getByRole('button', { name: '保存' });
     fireEvent.click(saveButton);
-    await screen.findByText('Project saved');
+    await screen.findByText('指标已保存');
     expect(compile).toHaveBeenCalledWith(expect.objectContaining({ id: project.id }), source);
     const [firstSave] = at(save.mock.calls);
     expect(firstSave.data_sources[0]?.data).toEqual([{ a: 1, b: 42 }]);
 
-    fireEvent.click(screen.getByRole('tab', { name: 'SQL' }));
+    fireEvent.click(screen.getByRole('tab', { name: '计算图 · SQL' }));
     fireEvent.click(saveButton);
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
     const [secondSave] = at(save.mock.calls, 1);
@@ -631,12 +664,12 @@ describe('Calc Flow Studio', () => {
     );
     const { container } = render(<App />);
 
-    await screen.findByText('Build the flow');
-    const shell = container.querySelector<HTMLElement>('.studio-shell');
+    await waitForStudio();
+    const shell = container.querySelector<HTMLElement>('.metric-workspace');
     expect(shell?.style.getPropertyValue('--toolbox-width')).toBe('300px');
     expect(shell?.style.getPropertyValue('--inspector-width')).toBe('410px');
 
-    fireEvent.keyDown(screen.getByRole('separator', { name: 'Resize Toolbox' }), {
+    fireEvent.keyDown(screen.getByRole('separator', { name: '调整输入区宽度' }), {
       key: 'ArrowRight',
     });
     expect(shell?.style.getPropertyValue('--toolbox-width')).toBe('316px');
@@ -659,10 +692,10 @@ describe('Calc Flow Studio', () => {
     );
     const { container } = render(<App />);
 
-    await screen.findByText('Build the flow');
-    const shell = container.querySelector<HTMLElement>('.studio-shell');
-    expect(shell?.style.getPropertyValue('--toolbox-width')).toBe('235px');
-    expect(shell?.style.getPropertyValue('--inspector-width')).toBe('335px');
+    await waitForStudio();
+    const shell = container.querySelector<HTMLElement>('.metric-workspace');
+    expect(shell?.style.getPropertyValue('--toolbox-width')).toBe('232px');
+    expect(shell?.style.getPropertyValue('--inspector-width')).toBe('330px');
   });
 
   it('maps external graph handles from configured ports without defaults', () => {
@@ -734,12 +767,13 @@ describe('Calc Flow Studio', () => {
 
     render(<App />);
 
-    expect(await screen.findByText('Build the flow')).toBeInTheDocument();
+    await waitForStudio();
+    expect(screen.getByText('算子库')).toBeInTheDocument();
     expect(screen.queryByText(/pandas/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Array expression/i })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /DataFusion SQL/i }));
 
-    expect(screen.getByText('sql')).toBeInTheDocument();
+    expect(screen.getByLabelText('节点名称')).toHaveValue('DataFusion SQL 2');
     expect(screen.getByLabelText('DataFusion SQL')).toHaveTextContent('SELECT * FROM input');
   });
 
@@ -757,19 +791,19 @@ describe('Calc Flow Studio', () => {
 
     render(<App />);
 
-    await screen.findByText('Build the flow');
-    expect(screen.queryByRole('button', { name: /Stream Join/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Snapshot SQL/i })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Stream' }));
-    fireEvent.click(screen.getByRole('button', { name: /Snapshot SQL/i }));
+    await waitForStudio();
+    expect(screen.queryByRole('button', { name: /时序关联/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /快照 SQL/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '流处理' }));
+    fireEvent.click(screen.getByRole('button', { name: /快照 SQL/i }));
     expect(screen.getByLabelText('DataFusion SQL')).toHaveTextContent('SELECT * FROM input');
-    expect(screen.getByLabelText('Input alias 1')).toHaveValue('input');
-    fireEvent.click(screen.getByRole('button', { name: /Stream Join/i }));
+    expect(screen.getByLabelText('输入别名 1')).toHaveValue('input');
+    fireEvent.click(screen.getByRole('button', { name: /时序关联/i }));
 
-    expect(screen.getByLabelText('before micros')).toHaveValue(0);
-    expect(screen.getByLabelText('max state rows per side')).toHaveValue(100_000);
-    expect(screen.getByLabelText('max state bytes per side')).toHaveValue(134_217_728);
-    expect(screen.getByLabelText('max matches per input batch')).toHaveValue(1_000_000);
+    expect(screen.getByLabelText('向前范围（微秒）')).toHaveValue(0);
+    expect(screen.getByLabelText('每侧状态行数上限')).toHaveValue(100_000);
+    expect(screen.getByLabelText('每侧状态字节上限')).toHaveValue(134_217_728);
+    expect(screen.getByLabelText('每批输入匹配数上限')).toHaveValue(1_000_000);
   });
 
   it('persists a SQL alias rename across its schema port and incoming edge', async () => {
@@ -843,14 +877,14 @@ describe('Calc Flow Studio', () => {
     vi.stubGlobal('fetch', withSession(fetchMock));
     render(<App />);
 
-    const right = await screen.findByLabelText('Input alias 2');
+    const right = await screen.findByLabelText('输入别名 2');
     fireEvent.change(right, { target: { value: 'rhs' } });
     await waitFor(() => {
-      expect(screen.getByLabelText('Input alias 2')).toHaveValue('rhs');
+      expect(screen.getByLabelText('输入别名 2')).toHaveValue('rhs');
     });
-    fireEvent.keyDown(screen.getByLabelText('Input alias 2'), { key: 'Enter' });
-    expect(await screen.findByText('in · rhs')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.keyDown(screen.getByLabelText('输入别名 2'), { key: 'Enter' });
+    expect(await screen.findByText('输入 · rhs')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
 
     await waitFor(() => expect(
       fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT'),
@@ -895,11 +929,11 @@ describe('Calc Flow Studio', () => {
     });
     vi.stubGlobal('fetch', withSession(fetchMock));
     render(<App />);
-    await screen.findByText('Build the flow');
+    await waitForStudio();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Validate' }));
+    fireEvent.click(screen.getByRole('button', { name: '校验' }));
 
-    expect(await screen.findByText('Graph is valid')).toBeInTheDocument();
+    expect(await screen.findByText('计算图编译通过')).toBeInTheDocument();
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(6));
     const createCall = fetchMock.mock.calls.find(
       ([path, init]) => String(path).endsWith('/projects') && init?.method === 'POST',
@@ -954,13 +988,15 @@ describe('Calc Flow Studio', () => {
     vi.stubGlobal('fetch', withSession(fetchMock));
     render(<App />);
 
+    openSettings();
     await waitFor(() =>
-      expect(screen.getByLabelText('Source ID 1')).toHaveValue('left'),
+      expect(screen.getByLabelText('数据源标识 1')).toHaveValue('left'),
     );
-    expect(screen.getByLabelText('Source ID 2')).toHaveValue('right');
+    expect(screen.getByLabelText('数据源标识 2')).toHaveValue('right');
     commitDataSourceText('left', '[{"id":1,"value":4}]');
+    closeSettings();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
 
     await waitFor(() =>
       expect(
@@ -1037,11 +1073,12 @@ describe('Calc Flow Studio', () => {
     vi.stubGlobal('EventSource', FakeEventSource);
     const { container } = render(<App />);
 
-    await screen.findByText('Build the flow');
-    fireEvent.click(screen.getByRole('button', { name: 'Stream' }));
-    fireEvent.click(screen.getByRole('button', { name: /Start job/ }));
+    await waitForStudio();
+    fireEvent.click(screen.getByRole('button', { name: '流处理' }));
+    fireEvent.click(screen.getByRole('button', { name: '启动任务' }));
     await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1));
-    expect(container.querySelector('.status-pill')).toHaveTextContent('pending');
+    monitor();
+    expect(container.querySelector('.status-pill')).toHaveTextContent('等待中');
 
     act(() => {
       at(FakeEventSource.instances).emit('state');
@@ -1100,17 +1137,18 @@ describe('Calc Flow Studio', () => {
       unmount();
       render(<App />);
     } else {
-      fireEvent.click(screen.getByRole('button', { name: 'Retry job recovery' }));
+      fireEvent.click(screen.getByRole('button', { name: '重试恢复任务' }));
     }
 
     if (recovery === 'missing') {
       await waitFor(() => expect(sessionStorage.getItem(key)).toBeNull());
-      expect(screen.queryByRole('button', { name: 'Retry job recovery' })).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Cancel job' })).toBeNull();
+      expect(screen.queryByRole('button', { name: '重试恢复任务' })).toBeNull();
+      expect(screen.queryByRole('button', { name: '取消任务' })).toBeNull();
       return;
     }
-    expect(await screen.findByRole('button', { name: 'Cancel job' })).toBeEnabled();
-    expect(screen.getByLabelText('Project name')).toHaveValue(project.name);
+    expect(await screen.findByRole('button', { name: '取消任务' })).toBeEnabled();
+    openManagement();
+    expect(screen.getByLabelText('指标名称')).toHaveValue(project.name);
     expect(getJob).toHaveBeenCalledTimes(2);
   });
 
@@ -1150,24 +1188,25 @@ describe('Calc Flow Studio', () => {
     vi.stubGlobal('EventSource', FakeEventSource);
     render(<App />);
 
-    const cancel = await screen.findByRole('button', { name: 'Cancel job' });
+    const cancel = await screen.findByRole('button', { name: '取消任务' });
     await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1));
-    fireEvent.click(screen.getByRole('button', { name: 'Graceful stop' }));
-    expect(screen.getByRole('button', { name: 'Graceful stop' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: /^Cancel$/ })).toBeEnabled();
+    monitor();
+    fireEvent.click(screen.getByRole('button', { name: '平稳停止' }));
+    expect(screen.getByRole('button', { name: '平稳停止' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^取消$/ })).toBeEnabled();
     expect(cancel).toBeEnabled();
     fireEvent.click(cancel);
-    expect(await screen.findByText('Cancellation requested')).toBeInTheDocument();
-    const cancelling = screen.getAllByRole('button', { name: 'Cancelling…' });
+    expect(await screen.findByText('已请求取消')).toBeInTheDocument();
+    const cancelling = screen.getAllByRole('button', { name: '取消中…' });
     expect(cancelling).toHaveLength(2);
     cancelling.forEach((button) => expect(button).toBeDisabled());
 
     current = { ...running, status: 'cancelled', finished_at: '2026-01-01T00:00:02Z' };
     act(() => { at(FakeEventSource.instances).emit('terminal'); });
-    await waitFor(() => expect(screen.getAllByText('cancelled', { exact: true })).toHaveLength(2));
+    await waitFor(() => expect(screen.getAllByText('已取消', { exact: true })).toHaveLength(2));
     await act(async () => { finishShutdown(await response(running)); });
-    expect(screen.getAllByText('cancelled', { exact: true })).toHaveLength(2);
-    expect(screen.getByRole('button', { name: 'Start job' })).toBeEnabled();
+    expect(screen.getAllByText('已取消', { exact: true })).toHaveLength(2);
+    expect(screen.getByRole('button', { name: '启动任务' })).toBeEnabled();
   });
 
   it('blocks every persistence action when a source draft is invalid', async () => {
@@ -1181,27 +1220,28 @@ describe('Calc Flow Studio', () => {
     vi.stubGlobal('fetch', withSession(fetchMock));
     render(<App />);
 
+    openSettings();
     const edit = await screen.findByRole('button', {
-      name: 'Edit data source sample',
+      name: '编辑数据源 sample',
     });
     const invalidFile = {
       name: 'invalid.json',
       text: vi.fn().mockResolvedValue('[{'),
     } as unknown as File;
-    fireEvent.change(screen.getByLabelText('Load file 1'), {
+    fireEvent.change(screen.getByLabelText('加载文件 1'), {
       target: { files: [invalidFile] },
     });
     await waitFor(() =>
-      expect(screen.getByLabelText('Data 1 preview')).toHaveTextContent('[{'),
+      expect(screen.getByLabelText('数据 1 预览')).toHaveTextContent('[{'),
     );
 
     const actions = [
-      screen.getByRole('button', { name: 'Save' }),
-      screen.getByRole('button', { name: 'Validate' }),
+      screen.getByRole('button', { name: '保存' }),
+      screen.getByRole('button', { name: '校验' }),
     ];
     for (const action of actions) {
       fireEvent.click(action);
-      expect(await screen.findByText('Data source sample contains invalid inline JSON'))
+      expect(await screen.findByText('数据源 sample 的内嵌 JSON 格式无效'))
         .toBeInTheDocument();
       await waitFor(() => expect(action).toBeEnabled());
     }
@@ -1214,7 +1254,7 @@ describe('Calc Flow Studio', () => {
       ),
     ).toEqual([]);
 
-    fireEvent.change(screen.getByLabelText('Format 1'), {
+    fireEvent.change(screen.getByLabelText('格式 1'), {
       target: { value: 'csv' },
     });
     expect(edit).toHaveAttribute('aria-invalid', 'false');
@@ -1267,23 +1307,27 @@ describe('Calc Flow Studio', () => {
     );
     render(<App />);
 
+    openSettings();
     await waitFor(() =>
-      expect(screen.getByLabelText('Source ID 1')).toHaveValue('left'),
+      expect(screen.getByLabelText('数据源标识 1')).toHaveValue('left'),
     );
-    fireEvent.change(screen.getByLabelText('Source ID 1'), {
+    fireEvent.change(screen.getByLabelText('数据源标识 1'), {
       target: { value: 'edited-left' },
     });
     commitDataSourceText('edited-left', '[{"value":99}]');
-    expect(screen.getByLabelText('Data 1 preview'))
+    expect(screen.getByLabelText('数据 1 预览'))
       .toHaveTextContent('[{"value":99}]');
 
-    fireEvent.change(screen.getByLabelText('Project'), {
+    closeSettings();
+    openManagement();
+    fireEvent.change(screen.getByLabelText('选择指标'), {
       target: { value: 'second' },
     });
 
+    openSettings();
     await waitFor(() => {
-      expect(screen.getByLabelText('Source ID 1')).toHaveValue('right');
-      expect(screen.getByLabelText('Data 1 preview')).toHaveTextContent('value 2');
+      expect(screen.getByLabelText('数据源标识 1')).toHaveValue('right');
+      expect(screen.getByLabelText('数据 1 预览')).toHaveTextContent('value 2');
     });
   });
 
@@ -1338,20 +1382,21 @@ describe('Calc Flow Studio', () => {
     vi.stubGlobal('fetch', withSession(fetchMock));
     render(<App />);
 
+    openSettings();
     await waitFor(() =>
-      expect(screen.getByLabelText('Source ID 1')).toHaveValue('left'),
+      expect(screen.getByLabelText('数据源标识 1')).toHaveValue('left'),
     );
     const delayed = delayedTextFile('left.json');
-    const fileInput = screen.getByLabelText('Load file 1');
-    const save = screen.getByRole('button', { name: 'Save' });
+    const fileInput = screen.getByLabelText('加载文件 1');
+    const save = screen.getByRole('button', { name: '保存' });
     Object.defineProperty(fileInput, 'files', {
       configurable: true,
       value: [delayed.file],
     });
     fireEvent.change(fileInput);
     expect(save).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Preview draft' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Edit data source left' }))
+    expect(screen.getByRole('button', { name: '预览草稿' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '编辑数据源 left' }))
       .toBeDisabled();
     fireEvent.click(save);
 
@@ -1359,13 +1404,16 @@ describe('Calc Flow Studio', () => {
       fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT'),
     ).toBe(false);
 
-    fireEvent.change(screen.getByLabelText('Project'), {
+    closeSettings();
+    openManagement();
+    fireEvent.change(screen.getByLabelText('选择指标'), {
       target: { value: 'second' },
     });
+    openSettings();
     await waitFor(() => {
-      expect(screen.getByLabelText('Source ID 1')).toHaveValue('right');
-      expect(screen.getByLabelText('Data 1 preview')).toHaveTextContent('value 2');
-      expect(screen.getByRole('button', { name: 'Edit data source right' }))
+      expect(screen.getByLabelText('数据源标识 1')).toHaveValue('right');
+      expect(screen.getByLabelText('数据 1 预览')).toHaveTextContent('value 2');
+      expect(screen.getByRole('button', { name: '编辑数据源 right' }))
         .toBeEnabled();
     });
 
@@ -1374,7 +1422,7 @@ describe('Calc Flow Studio', () => {
       await Promise.resolve();
     });
     await waitFor(() => expect(save).toBeEnabled());
-    expect(screen.getByLabelText('Data 1 preview')).toHaveTextContent('value 2');
+    expect(screen.getByLabelText('数据 1 预览')).toHaveTextContent('value 2');
 
     fireEvent.click(save);
     await waitFor(() =>
@@ -1405,13 +1453,14 @@ describe('Calc Flow Studio', () => {
     vi.stubGlobal('fetch', withSession(fetchMock));
     render(<App />);
 
+    openSettings();
     const edit = await screen.findByRole('button', {
-      name: 'Edit data source sample',
+      name: '编辑数据源 sample',
     });
     const first = delayedTextFile('first.json');
     const second = delayedTextFile('second.json');
-    const fileInput = screen.getByLabelText('Load file 1');
-    const save = screen.getByRole('button', { name: 'Save' });
+    const fileInput = screen.getByLabelText('加载文件 1');
+    const save = screen.getByRole('button', { name: '保存' });
 
     fireEvent.change(fileInput, { target: { files: [first.file] } });
     fireEvent.change(fileInput, { target: { files: [second.file] } });
@@ -1423,7 +1472,7 @@ describe('Calc Flow Studio', () => {
     });
     expect(save).toBeDisabled();
     expect(edit).toBeDisabled();
-    expect(screen.getByLabelText('Data 1 preview'))
+    expect(screen.getByLabelText('数据 1 预览'))
       .toHaveTextContent('[{"value":2}]');
 
     await act(async () => {
@@ -1432,7 +1481,7 @@ describe('Calc Flow Studio', () => {
     });
     await waitFor(() => expect(save).toBeEnabled());
     expect(edit).toBeEnabled();
-    expect(screen.getByLabelText('Data 1 preview'))
+    expect(screen.getByLabelText('数据 1 预览'))
       .toHaveTextContent('[{"value":2}]');
 
     fireEvent.click(save);
@@ -1462,26 +1511,27 @@ describe('Calc Flow Studio', () => {
     );
     render(<App />);
 
+    openSettings();
     const edit = await screen.findByRole('button', {
-      name: 'Edit data source sample',
+      name: '编辑数据源 sample',
     });
-    const preview = screen.getByLabelText('Data 1 preview');
+    const preview = screen.getByLabelText('数据 1 预览');
     const committedBefore = preview.textContent;
     const delayed = delayedTextFile('older.json');
 
-    fireEvent.change(screen.getByLabelText('Load file 1'), {
+    fireEvent.change(screen.getByLabelText('加载文件 1'), {
       target: { files: [delayed.file] },
     });
     expect(edit).toBeDisabled();
 
-    fireEvent.change(screen.getByLabelText('Format 1'), {
+    fireEvent.change(screen.getByLabelText('格式 1'), {
       target: { value: 'csv' },
     });
-    expect(screen.getByLabelText('Format 1')).toHaveValue('csv');
-    fireEvent.change(screen.getByLabelText('Format 1'), {
+    expect(screen.getByLabelText('格式 1')).toHaveValue('csv');
+    fireEvent.change(screen.getByLabelText('格式 1'), {
       target: { value: 'inline_json' },
     });
-    expect(screen.getByLabelText('Format 1')).toHaveValue('inline_json');
+    expect(screen.getByLabelText('格式 1')).toHaveValue('inline_json');
 
     await act(async () => {
       delayed.resolve('value\n99\n');
@@ -1506,12 +1556,13 @@ describe('Calc Flow Studio', () => {
     vi.stubGlobal('fetch', withSession(fetchMock));
     render(<App />);
 
+    openSettings();
     const edit = await screen.findByRole('button', {
-      name: 'Edit data source sample',
+      name: '编辑数据源 sample',
     });
     const delayed = delayedTextFile('older.json');
-    const fileInput = screen.getByLabelText('Load file 1');
-    const save = screen.getByRole('button', { name: 'Save' });
+    const fileInput = screen.getByLabelText('加载文件 1');
+    const save = screen.getByRole('button', { name: '保存' });
 
     fireEvent.change(fileInput, { target: { files: [delayed.file] } });
     expect(save).toBeDisabled();
@@ -1523,11 +1574,11 @@ describe('Calc Flow Studio', () => {
     });
     await waitFor(() => expect(save).toBeEnabled());
     expect(edit).toBeEnabled();
-    expect(screen.getByLabelText('Data 1 preview'))
+    expect(screen.getByLabelText('数据 1 预览'))
       .toHaveTextContent('[{"value":1}]');
 
     commitDataSourceText('sample', '[{"value":7}]');
-    expect(screen.getByLabelText('Data 1 preview'))
+    expect(screen.getByLabelText('数据 1 预览'))
       .toHaveTextContent('[{"value":7}]');
 
     fireEvent.click(save);

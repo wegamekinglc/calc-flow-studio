@@ -145,7 +145,22 @@ async function requestText(
   return { document: await result.text(), filename };
 }
 
+type LabModels = components['schemas'];
+const labs = API_PREFIX + '/labs';
+
 export const api = {
+  sources: (signal?: AbortSignal) => request<LabModels['SourceHeader'][]>(labs + '/sources?include_samples=true', null, { signal }),
+  source: (key: string, version: number, signal?: AbortSignal) =>
+    request<LabModels['SourceVersion']>(labs + '/sources/' + pathId(key) + '/' + version, null, { signal }),
+  inspectSource: (draft: LabModels['SourceDraft']) =>
+    request<LabModels['SourceSample']>(labs + '/inspect', null, { method: 'POST', body: JSON.stringify(draft) }),
+  publishSource: (draft: LabModels['SourceDraft']) =>
+    request<LabModels['SourceVersion']>(labs + '/sources', null, { method: 'POST', body: JSON.stringify(draft) }),
+  sourceReferences: (signal?: AbortSignal) =>
+    request<LabModels['ProjectInputs'][]>(labs + '/references', null, { signal }),
+  resultRuns: (signal?: AbortSignal) => request<LabModels['ResultRun'][]>(labs + '/executions', null, { signal }),
+  resultPlan: (id: string, signal?: AbortSignal) =>
+    request<LabModels['RunPlan']>(labs + '/executions/' + pathId(id), null, { signal }),
   catalog: (signal?: AbortSignal) => request<CatalogResponse>(
     `${API_PREFIX}/catalog`,
     null,

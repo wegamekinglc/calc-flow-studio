@@ -99,19 +99,19 @@ describe('BenchmarkComparison', () => {
   it('shows legacy reports as unverified without a classification', async () => {
     render(<BenchmarkComparison />);
 
-    upload('Baseline benchmark report', legacyReport());
-    upload('Current benchmark report', legacyReport());
+    upload('基线测试报告', legacyReport());
+    upload('当前测试报告', legacyReport());
 
-    expect(await screen.findByText('Unverified')).toBeInTheDocument();
-    expect(screen.getByText(/No performance classification was made/)).toBeInTheDocument();
+    expect(await screen.findByText('未验证')).toBeInTheDocument();
+    expect(screen.getByText(/无法评估性能变化/)).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
   it('shows machine incompatibility details without a timing table', async () => {
     render(<BenchmarkComparison />);
 
-    upload('Baseline benchmark report', report(entry()));
-    upload('Current benchmark report', report(entry(1.2, fingerprint('d'))));
+    upload('基线测试报告', report(entry()));
+    upload('当前测试报告', report(entry(1.2, fingerprint('d'))));
 
     expect(await screen.findByText('machine_mismatch')).toBeInTheDocument();
     expect(screen.getByText('machine_fingerprint')).toBeInTheDocument();
@@ -121,18 +121,18 @@ describe('BenchmarkComparison', () => {
   it('renders classifications only for compatible reports', async () => {
     render(<BenchmarkComparison />);
 
-    upload('Baseline benchmark report', report(entry()));
-    upload('Current benchmark report', report(entry(1.2)));
+    upload('基线测试报告', report(entry()));
+    upload('当前测试报告', report(entry(1.2)));
 
     expect(await screen.findByRole('table')).toBeInTheDocument();
-    expect(screen.getByText('regression')).toBeInTheDocument();
-    expect(screen.queryByText('Unverified')).not.toBeInTheDocument();
+    expect(screen.getByText('性能下降')).toBeInTheDocument();
+    expect(screen.queryByText('未验证')).not.toBeInTheDocument();
   });
 
   it('shows malformed JSON parser errors', async () => {
     render(<BenchmarkComparison />);
 
-    upload('Baseline benchmark report', '{ definitely not JSON');
+    upload('基线测试报告', '{ definitely not JSON');
 
     expect(await screen.findByText(/Unexpected|JSON/)).toBeInTheDocument();
   });
@@ -140,11 +140,11 @@ describe('BenchmarkComparison', () => {
   it('clears a stale comparison when a loaded file is replaced', async () => {
     render(<BenchmarkComparison />);
 
-    upload('Baseline benchmark report', report(entry()));
-    upload('Current benchmark report', report(entry(1.2)));
+    upload('基线测试报告', report(entry()));
+    upload('当前测试报告', report(entry(1.2)));
     expect(await screen.findByRole('table')).toBeInTheDocument();
 
-    upload('Current benchmark report', '{ definitely not JSON');
+    upload('当前测试报告', '{ definitely not JSON');
 
     await screen.findByText(/Unexpected|JSON/);
     await waitFor(() => expect(screen.queryByRole('table')).not.toBeInTheDocument());
@@ -153,10 +153,10 @@ describe('BenchmarkComparison', () => {
   it('ignores an older file read that finishes after a newer selection errors', async () => {
     render(<BenchmarkComparison />);
 
-    upload('Baseline benchmark report', report(entry()));
+    upload('基线测试报告', report(entry()));
     const older = deferredJsonFile('older-current.json');
-    uploadFile('Current benchmark report', older.file);
-    upload('Current benchmark report', '{ definitely not JSON');
+    uploadFile('当前测试报告', older.file);
+    upload('当前测试报告', '{ definitely not JSON');
     expect(await screen.findByRole('alert')).toHaveTextContent(/Unexpected|JSON/);
 
     await act(async () => {

@@ -13,9 +13,9 @@ const duration = (seconds: number): string => {
 };
 
 const reportLabel = (report: BenchmarkReport | null): string => {
-  if (!report) return 'No report loaded';
+  if (!report) return '尚未加载报告';
   const commit = report.commit_info?.id;
-  return `${report.benchmarks.length} cases${typeof commit === 'string' ? ` · ${commit.slice(0, 8)}` : ''}`;
+  return `${report.benchmarks.length} 个用例${typeof commit === 'string' ? ` · ${commit.slice(0, 8)}` : ''}`;
 };
 
 const issueValue = (value: unknown): string => {
@@ -57,20 +57,20 @@ export function BenchmarkComparison() {
     <section className="benchmark-panel panel">
       <div className="panel-heading benchmark-heading">
         <div>
-          <span className="eyebrow">Performance artifacts</span>
-          <h2>Benchmark comparison</h2>
-          <p>Compare compatible pytest-benchmark JSON reports. Cases above 5% CoV stay informational.</p>
+          <span className="eyebrow">性能报告</span>
+          <h2>基准测试对比</h2>
+          <p>可选择两份兼容的 pytest-benchmark JSON 报告。变异系数超过 5% 的场景仅供参考。</p>
         </div>
         <div className="benchmark-loaders">
           <label className="benchmark-file">
-            Baseline
+            基线
             <span>{reportLabel(baseline)}</span>
-            <input aria-label="Baseline benchmark report" type="file" accept="application/json,.json" onChange={(event) => void load(event.target.files?.[0], 'baseline')} />
+            <input aria-label="基线测试报告" type="file" accept="application/json,.json" onChange={(event) => void load(event.target.files?.[0], 'baseline')} />
           </label>
           <label className="benchmark-file">
-            Current
+            当前
             <span>{reportLabel(current)}</span>
-            <input aria-label="Current benchmark report" type="file" accept="application/json,.json" onChange={(event) => void load(event.target.files?.[0], 'current')} />
+            <input aria-label="当前测试报告" type="file" accept="application/json,.json" onChange={(event) => void load(event.target.files?.[0], 'current')} />
           </label>
         </div>
       </div>
@@ -78,7 +78,7 @@ export function BenchmarkComparison() {
       {error && <div role="alert" className="validation-banner invalid">{error}</div>}
       {result?.status === 'incompatible' && (
         <div role="alert" className="validation-banner invalid">
-          <strong>Incompatible benchmark reports</strong>
+          <strong>测试报告不兼容</strong>
           <ul>
             {result.issues.map((issue, index) => (
               <li key={`${issue.code}-${issue.field}-${index}`}>
@@ -92,20 +92,20 @@ export function BenchmarkComparison() {
       )}
       {result?.status === 'unverified' && result.issues.length > 0 && (
         <div className="validation-banner">
-          <strong>Unverified</strong>
-          <span>No performance classification was made because contract-v2 metadata is missing.</span>
+          <strong>未验证</strong>
+          <span>缺少 contract-v2 元数据，无法评估性能变化。</span>
         </div>
       )}
       {result?.status === 'unverified' && result.issues.length === 0 && (
-        <div className="validation-banner">The reports do not contain matching contract-v2 benchmark work.</div>
+        <div className="validation-banner">两份报告没有匹配的 contract-v2 测试场景。</div>
       )}
       {!baseline || !current ? (
-        <div className="benchmark-empty">Load a baseline and current report produced by the same benchmark scale and runner class.</div>
+        <div className="benchmark-empty">请加载测试规模和运行环境一致的基线报告和当前报告。</div>
       ) : result?.status === 'compatible' && result.rows.length > 0 && (
         <div className="table-wrap benchmark-table">
           <table>
             <thead>
-              <tr><th>Scenario</th><th>Baseline</th><th>Current</th><th>Change</th><th>CoV</th><th>Assessment</th></tr>
+              <tr><th>场景</th><th>基线</th><th>当前</th><th>变化</th><th>变异系数</th><th>评估</th></tr>
             </thead>
             <tbody>
               {result.rows.map((row) => (
@@ -115,7 +115,7 @@ export function BenchmarkComparison() {
                   <td>{duration(row.currentMean)}</td>
                   <td className={row.deltaPercent > 0 ? 'negative-delta' : 'positive-delta'}>{row.deltaPercent > 0 ? '+' : ''}{row.deltaPercent.toFixed(1)}%</td>
                   <td>{row.baselineCovPercent.toFixed(1)}% → {row.currentCovPercent.toFixed(1)}%</td>
-                  <td><span className={`comparison-status ${row.status}`}>{row.status}</span></td>
+                  <td><span className={`comparison-status ${row.status}`}>{{regression:'性能下降',improvement:'性能提升',stable:'稳定',noisy:'波动较大'}[row.status]}</span></td>
                 </tr>
               ))}
             </tbody>

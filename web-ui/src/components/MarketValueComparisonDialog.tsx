@@ -8,15 +8,15 @@ type Comparison = components['schemas']['MarketValueComparison'];
 type RunIds = components['schemas']['MarketValueComparisonRun'];
 
 const statusText: Record<Comparison['status'], string> = {
-  pending: 'Running Batch and Stream…',
-  incomplete: 'Results incomplete',
-  match: 'Results match',
-  different: 'Results differ',
+  pending: '正在运行批处理和流处理…',
+  incomplete: '结果不完整',
+  match: '结果一致',
+  different: '结果不一致',
 };
 
 const tableTitles: Record<string, string> = {
-  'contract_market_value.output': 'Contract market value',
-  'strategy_market_value.output': 'Strategy market value',
+  'contract_market_value.output': '合约市值',
+  'strategy_market_value.output': '策略市值',
 };
 
 function pollDelay(signal: AbortSignal): Promise<void> {
@@ -60,7 +60,7 @@ export function MarketValueComparisonDialog({ onClose }: { onClose: () => void }
         const current = await api.marketValueComparison(ids.job_id, signal);
         if (aborted()) break;
         if (current.job_id !== ids.job_id || current.preview_id !== ids.preview_id) {
-          throw new Error('Comparison response does not match the requested runs.');
+          throw new Error('对比响应与请求的运行记录不匹配。');
         }
         if (current.status !== 'pending') {
           finished = true;
@@ -85,37 +85,37 @@ export function MarketValueComparisonDialog({ onClose }: { onClose: () => void }
   };
 
   return (
-    <ActionDialog title="Compare Batch and Stream" onClose={close} actions={(
+    <ActionDialog title="对比批处理与流处理" onClose={close} actions={(
       <>
         <button className="ghost-button" type="button" onClick={close}>
-          {running ? 'Cancel comparison' : 'Close'}
+          {running ? '取消对比' : '关闭'}
         </button>
         {!running && (
           <button className="run-button" type="button" onClick={() => void start()}>
-            Run comparison
+            开始对比
           </button>
         )}
       </>
     )}>
-      <p>Runs the built-in SQL strategy market value example in both modes.</p>
+      <p>分别用批处理和流处理运行内置的策略市值 SQL 示例。</p>
       {running && <p role="status">{statusText.pending}</p>}
-      {error && <p role="alert">Results incomplete. {error}</p>}
+      {error && <p role="alert">结果不完整。 {error}</p>}
       {result && (
         <>
           <h3 role="status">{statusText[result.status]}</h3>
           {result.reason && <p>{result.reason}</p>}
           {result.final_strategy_cents != null && (
-            <p>Final strategy total: {BigInt(result.final_strategy_cents).toLocaleString('en-US')} cents</p>
+            <p>最终策略市值 {BigInt(result.final_strategy_cents).toLocaleString('en-US')} 分</p>
           )}
           {result.tables.map((table) => (
             <section key={table.binding} aria-label={tableTitles[table.binding] ?? table.binding}>
               <h4>{tableTitles[table.binding] ?? table.binding}</h4>
-              <p>Batch: {table.batch_complete ? `${table.batch_rows} rows` : 'Incomplete'} · Stream: {table.stream_complete ? `${table.stream_rows} rows` : 'Incomplete'}</p>
+              <p>批处理 {table.batch_complete ? `${table.batch_rows} 行` : '不完整'} · 流处理 {table.stream_complete ? `${table.stream_rows} 行` : '不完整'}</p>
               {table.reason && <p>{table.reason}</p>}
               {table.differences.length > 0 && (
                 <div className="file-preview-scroll">
                   <table className="file-preview-table">
-                    <thead><tr><th>Key</th><th>Difference</th><th>Batch (cents)</th><th>Stream (cents)</th></tr></thead>
+                    <thead><tr><th>键</th><th>差异</th><th>批处理（分）</th><th>流处理（分）</th></tr></thead>
                     <tbody>{table.differences.map((difference, index) => (
                       <tr key={index}>
                         <td>{difference.key.join(' · ')}</td>

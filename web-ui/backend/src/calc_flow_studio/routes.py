@@ -28,6 +28,7 @@ from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import TypeAdapter, ValidationError
 from starlette.concurrency import run_in_threadpool
 
+from calc_flow_studio.lab_models import ResultRun, RunPlan
 from calc_flow_studio.late_output import project_late_issues
 from calc_flow_studio.market_value_comparison import (
     MarketValueComparison,
@@ -119,6 +120,10 @@ class RuntimeProtocol(Protocol):
 
 
 class RunManagerProtocol(Protocol):
+    def list_results(self) -> list[ResultRun]: ...
+
+    def result_plan(self, run_id: str) -> RunPlan: ...
+
     def capabilities(self) -> CapabilitiesResponse: ...
 
     def submit(self, project: ProjectDocument, request: RunRequest) -> RunResponse: ...

@@ -60,8 +60,8 @@ describe('panel layout', () => {
     expect(maxMetricsWidth(900)).toBe(414);
     expect(maxMetricsWidth(600)).toBe(260);
     expect(clampResultsLayout({
-      toolbox: 235,
-      inspector: 335,
+      toolbox: 232,
+      inspector: 330,
       metrics: 500,
     }, 900).metrics).toBe(414);
   });
