@@ -1515,7 +1515,7 @@ class RunManager:
 
     def submit(self, project: ProjectDocument, request: RunRequest) -> RunResponse:
         root = project.root
-        plan = capture_plan(root)
+        plan = capture_plan(root, overrides=request.inputs)
         with self._lock:
             if self._shutdown:
                 raise RunManagerError("run manager is shut down")

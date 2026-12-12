@@ -21,7 +21,7 @@ from calc_flow import (
 )
 
 import calc_flow_studio.run_manager as run_manager_module
-from calc_flow_studio.lab_models import capture_plan
+from calc_flow_studio.lab_models import capture_plan, signature
 from calc_flow_studio.models import (
     InputPayload,
     RunOptions,
@@ -284,6 +284,23 @@ def test_prepare_run_decodes_all_saved_source_formats(
     table, metadata = prepared["input"]
     assert table.to_pylist() == [{"value": 1}, {"value": 2}]
     assert metadata == {"source_id": "sample"}
+
+
+@pytest.mark.parametrize("source_id", [None, "temporary"])
+def test_lineage_records_the_actual_preview_input(source_id: str | None) -> None:
+    manager = RunManager(use_processes=False)
+    project = _project()
+    payload = InputPayload(format="records", data=[{"value": 73}], source_id=source_id)
+    try:
+        run = manager.submit(project, RunRequest(inputs={"input": payload}))
+        assert _wait(manager, run.id) == RunStatus.COMPLETED
+        (ref,) = manager.result_plan(run.id).inputs
+        assert ref.port == "input"
+        assert ref.label == (source_id or "sample")
+        assert ref.signature == signature({"format": "records", "data": payload.data})
+        assert ref.signature != capture_plan(project.root).inputs[0].signature
+    finally:
+        manager.shutdown()
 
 
 def test_request_inputs_override_saved_sources_as_a_complete_set() -> None:

@@ -4,6 +4,21 @@ import { expect, it, vi } from 'vitest';
 import { decodeRunResponse } from '../api/decoders';
 import { BatchResultsPanel } from './BatchResultsPanel';
 
+it('shows the draft origin and timeout in Chinese', () => {
+  const run = {
+    id: 'p', project_id: 'demo', created_at: 'start', started_at: 'start',
+    finished_at: null, error: null, result: null,
+  };
+  const props = { draft: true, validation: null, busy: false, onCancel: vi.fn() };
+  const { rerender } = render(
+    <BatchResultsPanel {...props} preview={decodeRunResponse({ ...run, status: 'running' })} />,
+  );
+  expect(screen.getByText('正在计算草稿输入…')).toBeVisible();
+  const timeout = decodeRunResponse({ ...run, status: 'timed_out', finished_at: 'end', error: 'timeout' });
+  rerender(<BatchResultsPanel {...props} preview={timeout} />);
+  expect(screen.getByRole('status')).toHaveTextContent('已超时');
+});
+
 it('ranks full port counts and separates DataFusion 查询 by exact node ID', () => {
   const query = { planning_ns: 12, execution_ns: 34, spill_bytes: 56, diagnostics_collected: true };
   const timing = { duration_ns: 50, input_rows: { input: 2 }, output_rows: { result: 2 } };

@@ -5,6 +5,7 @@ export const statusText: Record<string, string> = {
   running: '运行中',
   completed: '已完成',
   failed: '运行失败',
+  timed_out: '已超时',
   cancelled: '已取消',
   cancelling: '正在取消',
 };

@@ -9,7 +9,7 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
-from calc_flow_studio.models import JSONValue, StrictModel
+from calc_flow_studio.models import InputPayload, JSONValue, StrictModel
 
 
 class LabField(StrictModel):
@@ -131,17 +131,28 @@ def stream_signature(source: dict) -> str:
     )
 
 
-def capture_plan(root: dict) -> RunPlan:
+def capture_plan(
+    root: dict, *, overrides: dict[str, InputPayload] | None = None
+) -> RunPlan:
     # Exclude raw input payloads, connector options, secrets, sink paths and state.
-    inputs = [
-        InputRef(
-            port=s["input"],
-            label=s["id"],
-            fields=[],
-            signature=signature({"format": s["format"], "data": s["data"]}),
+    inputs = []
+    for source in root.get("data_sources", []):
+        port = source["input"]
+        override = overrides.get(port) if overrides else None
+        if override is None:
+            label = source["id"]
+            payload = {"format": source["format"], "data": source["data"]}
+        else:
+            label = override.source_id or source["id"]
+            payload = {"format": override.format, "data": override.data}
+        inputs.append(
+            InputRef(
+                port=port,
+                label=label,
+                fields=[],
+                signature=signature(payload),
+            )
         )
-        for s in root.get("data_sources", [])
-    ]
     for source in root.get("sources", []):
         inputs.append(
             InputRef(

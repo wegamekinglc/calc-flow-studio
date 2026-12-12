@@ -36,7 +36,7 @@ export function BatchResultsPanel({
       )}
       {preview?.error && <div className="validation-banner invalid" role="alert">{preview.error}</div>}
       {!preview && <div className="empty-state"><p>运行批处理后可查看计算结果。</p></div>}
-      {active && <p role="status">正在计算 {draft ? 'draft' : 'saved'} 输入…</p>}
+      {active && <p role="status">{draft ? '正在计算草稿输入…' : '正在计算已保存的输入…'}</p>}
       {preview?.status === 'completed' && (
         <div className="output-stack">
           {Object.entries(preview.result.outputs).map(([name, output]) => (
