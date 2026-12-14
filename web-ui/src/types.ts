@@ -10,6 +10,10 @@ export type DataSourceSpec = GeneratedProjectDocument['$defs']['DataSourceSpec']
 export type ProjectSummary = components['schemas']['ProjectSummary'];
 export type NodeConfig = GeneratedProjectDocument['$defs']['NodeSpec'];
 export type OperatorSpec = GeneratedProjectDocument['$defs']['OperatorSpec'];
+export type SqlOperator = Extract<OperatorSpec, { kind: 'sql' | 'snapshot_sql' | 'aligned_snapshot_sql' }>;
+export const isSqlOperator = (operator: OperatorSpec): operator is SqlOperator =>
+  operator.kind === 'sql' || operator.kind === 'snapshot_sql' || operator.kind === 'aligned_snapshot_sql';
+
 export type EdgeConfig = GeneratedProjectDocument['$defs']['EdgeSpec'];
 export type PortConfig = GeneratedProjectDocument['$defs']['PortSpec'];
 export type ArrowFieldConfig = GeneratedProjectDocument['$defs']['ArrowFieldSpec'];

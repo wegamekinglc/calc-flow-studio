@@ -1,4 +1,4 @@
-import type { NodeConfig, ProjectDocument } from '../types';
+import { isSqlOperator, type NodeConfig, type ProjectDocument } from '../types';
 import { hasLateOutput } from '../portNamesModel';
 
 export interface LoweredNodeInspection {
@@ -124,7 +124,7 @@ const expressionSources = (
 const directSourceExpressions = (node: NodeConfig): string[] | null => {
   const operator = node.operator;
   if (operator.kind === 'expression') return expressionSources(operator);
-  if (operator.kind === 'sql' || operator.kind === 'snapshot_sql') return [operator.query];
+  if (isSqlOperator(operator)) return [operator.query];
   if (operator.kind !== 'external') return null;
   return operator.options.expression === undefined
     ? []
@@ -242,6 +242,7 @@ const stateFact = (node: NodeConfig): string => {
   }
   if (operator.kind === 'window') return '受声明的窗口限制';
   if (operator.kind === 'snapshot_sql') return '最新完整表 · 已纳入检查点的替换状态';
+  if (operator.kind === 'aligned_snapshot_sql') return '按版本对齐完整快照 · 等待对齐的快照纳入检查点';
   if (operator.kind === 'sql' && operator.aggregate_output === 'changelog') {
     return '聚合状态 · 撤回和更新日志';
   }

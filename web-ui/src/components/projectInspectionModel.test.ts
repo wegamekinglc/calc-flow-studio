@@ -87,14 +87,17 @@ const staticWeights = (
 });
 
 describe('lowered ProjectDocument inspection', () => {
-  it('shows the query and 替换状态 of a snapshot SQL project', () => {
+  it.each([
+    ['snapshot_sql', '替换状态'],
+    ['aligned_snapshot_sql', '版本对齐'],
+  ] as const)('shows the query and state of a %s project', (kind, state) => {
     const node = {
       id: 'snapshot',
       input_ports: [],
       output_ports: [],
       position: { x: 0, y: 0 },
       operator: {
-        kind: 'snapshot_sql',
+        kind,
         query: 'SELECT SUM(value) AS total FROM input',
         aliases: ['input'],
         udfs: [],
@@ -102,7 +105,7 @@ describe('lowered ProjectDocument inspection', () => {
     } satisfies NodeConfig;
     const inspection = inspectLoweredNode(projectWith(node), node);
     expect(inspection.sourceExpressions).toEqual([node.operator.query]);
-    expect(inspection.state).toContain('替换状态');
+    expect(inspection.state).toContain(state);
   });
 
   it('shows ASOF state limits, strict finality and the complete declaration', () => {

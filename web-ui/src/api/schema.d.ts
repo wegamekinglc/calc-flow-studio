@@ -2029,6 +2029,13 @@ export interface components {
                     /** @default [] */
                     udfs: components["schemas"]["ProjectCreateRequest"]["$defs"]["UdfReference"][];
                 } | {
+                    aliases: string[];
+                    /** @constant */
+                    kind: "aligned_snapshot_sql";
+                    query: string;
+                    /** @default [] */
+                    udfs: components["schemas"]["ProjectCreateRequest"]["$defs"]["UdfReference"][];
+                } | {
                     /** @constant */
                     kind: "union";
                 } | {
@@ -3868,6 +3875,13 @@ export interface components {
                     aliases: string[];
                     /** @constant */
                     kind: "snapshot_sql";
+                    query: string;
+                    /** @default [] */
+                    udfs: components["schemas"]["ProjectDocument"]["$defs"]["UdfReference"][];
+                } | {
+                    aliases: string[];
+                    /** @constant */
+                    kind: "aligned_snapshot_sql";
                     query: string;
                     /** @default [] */
                     udfs: components["schemas"]["ProjectDocument"]["$defs"]["UdfReference"][];

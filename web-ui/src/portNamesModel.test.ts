@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { derivedInputNames, derivedOutputNames } from './portNamesModel';
-import type { NodeConfig } from './types';
+import type { NodeConfig, SqlOperator } from './types';
 
 const streamJoinNode = (): NodeConfig => ({
   id: 'join',
@@ -45,7 +45,7 @@ const expressionNode = (): NodeConfig => ({
   },
 });
 
-const sqlNode = (kind: 'sql' | 'snapshot_sql' = 'sql'): NodeConfig => ({
+const sqlNode = (kind: SqlOperator['kind'] = 'sql'): NodeConfig => ({
   id: 'sql',
   input_ports: [],
   output_ports: [],
@@ -82,7 +82,7 @@ describe('derivedInputNames', () => {
     expect(derivedInputNames(declared)).toEqual(['events']);
   });
 
-  it.each(['sql', 'snapshot_sql'] as const)('derives %s ports from aliases', (kind) => {
+  it.each(['sql', 'snapshot_sql', 'aligned_snapshot_sql'] as const)('derives %s ports from aliases', (kind) => {
     expect(derivedInputNames(sqlNode(kind))).toEqual(['staging', 'budget']);
   });
 

@@ -478,12 +478,26 @@ def test_capabilities_route_exposes_the_typed_runtime_session_snapshot(
     operators = {operator["kind"]: operator for operator in capabilities["operators"]}
     assert list(operators) == [operator.kind for operator in snapshot.operators]
     assert {"bounded_order", "bounded_over", "distinct"} <= operators.keys()
+    assert operators["aligned_snapshot_sql"]["modes"] == ["stream"]
     for operator in snapshot.operators:
         assert operators[operator.kind]["stateLayouts"] == list(operator.state_layouts)
     cross_section = operators["cross_section"]
     assert cross_section["modes"] == ["batch", "stream"]
     assert cross_section["finality"] == "group_final_append_only"
-    assert any(connector["name"] == "file" for connector in capabilities["connectors"])
+    file_connector = next(item for item in snapshot.connectors if item.name == "file")
+    assert file_connector.finite_read and file_connector.finite_write
+    connector = next(c for c in capabilities["connectors"] if c["name"] == "file")
+    assert set(connector) == {
+        "provider",
+        "name",
+        "version",
+        "kind",
+        "capabilities",
+        "formats",
+        "optionsSchema",
+    }
+    assert connector["formats"] == list(file_connector.formats)
+    assert connector["optionsSchema"] == file_connector.options_schema
     assert capabilities["lateOutput"] == {
         "operators": ["cross_section", "rolling"],
         "schemaVersion": 1,

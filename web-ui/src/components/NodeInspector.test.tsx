@@ -133,7 +133,7 @@ describe('NodeInspector', () => {
     expect(screen.queryByText('输出 · output')).not.toBeInTheDocument();
   });
 
-  it.each(['sql', 'snapshot_sql'] as const)('edits %s queries and independent alias rows', (kind) => {
+  it.each(['sql', 'snapshot_sql', 'aligned_snapshot_sql'] as const)('edits %s queries and independent alias rows', (kind) => {
     const base = at(blankProject().graph.nodes);
     const node = {
       ...base,

@@ -1613,6 +1613,8 @@ export default function App() {
                     onChange={updateNode}
                     onSqlAliasEdit={(edit) => {
                       const nodeId = selectedNode.id;
+                      // React Flow caches handle IDs with the node's measurements.
+                      setNodeMeasurements((current) => new Map([...current].filter(([id]) => id !== nodeId)));
                       updateProject((current) => editSqlInputAliases(current, nodeId, edit));
                     }}
                     onDelete={deleteSelectedNode}
