@@ -95,6 +95,21 @@ describe('time series', () => {
 });
 
 describe('lineage', () => {
+  it('traces simple projections through aligned snapshots', () => {
+    const snapshot: NodeConfig = {
+      id: 'aligned',
+      input_ports: [],
+      output_ports: [],
+      operator: {
+        kind: 'aligned_snapshot_sql',
+        query: 'SELECT value AS total FROM input',
+        aliases: ['input'],
+        udfs: [],
+      },
+    };
+    expect(dependencies(snapshot, ['total'])).toEqual(['value']);
+  });
+
   it('resolves only reachable nodes and simple field dependencies', () => {
     const graph = fromSource(version).graph;
     const node = graph.nodes[0]!;

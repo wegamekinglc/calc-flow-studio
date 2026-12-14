@@ -1,4 +1,4 @@
-import type { EditableProject, NodeConfig, PortConfig } from '../types';
+import { isSqlOperator, type EditableProject, type NodeConfig, type PortConfig } from '../types';
 import { withProjectGraph } from '../portNamesModel';
 
 export type SqlInputAliasEdit =
@@ -42,7 +42,7 @@ export const editSqlInputAliases = (
   edit: SqlInputAliasEdit,
 ): EditableProject => {
   const current = project.graph.nodes.find((node) => node.id === nodeId);
-  if (current?.operator.kind !== 'sql' && current?.operator.kind !== 'snapshot_sql') return project;
+  if (!current || !isSqlOperator(current.operator)) return project;
 
   const aliases = current.operator.aliases;
   let nextAliases: string[];

@@ -14,9 +14,10 @@ import {
 import type { CalculationFlowNode } from './CalculationNode';
 
 const nodeColor = (node: CalculationFlowNode) => {
-  if (node.data.kind === 'sql' || node.data.kind === 'snapshot_sql') return '#ef9456';
-  if (node.data.kind === 'stream_join') return '#56a8d5';
-  if (node.data.kind === 'external') return '#a994ff';
+  const { kind } = node.data;
+  if (kind === 'sql' || kind === 'snapshot_sql' || kind === 'aligned_snapshot_sql') return '#ef9456';
+  if (kind === 'stream_join') return '#56a8d5';
+  if (kind === 'external') return '#a994ff';
   return '#56d5b2';
 };
 

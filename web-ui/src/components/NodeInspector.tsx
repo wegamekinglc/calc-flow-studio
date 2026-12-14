@@ -8,13 +8,15 @@ import { SchemaEditor } from './SchemaEditor';
 import { LatePolicyEditor } from './LatePolicyEditor';
 import { InputAliasEditor } from './InputAliasEditor';
 import type { SqlInputAliasEdit } from './inputAliasEditorModel';
-import type {
-  ArrowFieldConfig,
-  NodeConfig,
-  OperatorSpec,
-  PortConfig,
-  UdfCatalogEntry,
-  UdfReference,
+import {
+  isSqlOperator,
+  type ArrowFieldConfig,
+  type NodeConfig,
+  type OperatorSpec,
+  type PortConfig,
+  type SqlOperator,
+  type UdfCatalogEntry,
+  type UdfReference,
 } from '../types';
 import type { LoweredNodeInspection } from './projectInspectionModel';
 import { derivedInputNames, derivedOutputNames, hasLateOutput, lateOutputSchema } from '../portNamesModel';
@@ -36,7 +38,6 @@ interface NodeInspectorProps {
 }
 
 type ExpressionOperator = Extract<OperatorSpec, { kind: 'expression' }>;
-type SqlOperator = Extract<OperatorSpec, { kind: 'sql' | 'snapshot_sql' }>;
 type StreamJoinOperator = Extract<OperatorSpec, { kind: 'stream_join' }>;
 type StreamJoinBounds = StreamJoinOperator['spec']['bounds'];
 type StreamJoinLimits = StreamJoinOperator['spec']['limits'];
@@ -104,9 +105,10 @@ export function NodeInspector({
     if (node.operator.kind !== 'expression') return;
     patchNode({ operator: { ...node.operator, ...change } });
   };
+  const sql = isSqlOperator(node.operator) ? node.operator : null;
   const patchSql = (change: Partial<SqlOperator>) => {
-    if (node.operator.kind !== 'sql' && node.operator.kind !== 'snapshot_sql') return;
-    patchNode({ operator: { ...node.operator, ...change } });
+    if (!sql) return;
+    patchNode({ operator: { ...sql, ...change } });
   };
   const patchStreamJoin = (change: Partial<StreamJoinOperator['spec']>) => {
     if (node.operator.kind !== 'stream_join') return;
@@ -117,15 +119,10 @@ export function NodeInspector({
   const isTable =
     node.operator.kind !== 'external' ||
     ![...node.input_ports, ...node.output_ports].some((port) => port.kind === 'array');
-  const matchingUdfs =
-    node.operator.kind === 'expression' ||
-    node.operator.kind === 'sql' ||
-    node.operator.kind === 'snapshot_sql'
-      ? udfs
-      : [];
+  const udfOperator = node.operator.kind === 'expression' ? node.operator : sql;
+  const matchingUdfs = udfOperator ? udfs : [];
   const streamJoin = node.operator.kind === 'stream_join' ? node.operator : null;
-  const sqlAliases =
-    node.operator.kind === 'sql' || node.operator.kind === 'snapshot_sql' ? node.operator.aliases : null;
+  const sqlAliases = sql?.aliases;
   const sqlCompletions = useMemo(
     () => [
       ...new Set([
@@ -161,19 +158,14 @@ export function NodeInspector({
   };
 
   const toggleUdf = (entry: UdfCatalogEntry, checked: boolean) => {
-    if (
-      node.operator.kind !== 'expression' &&
-      node.operator.kind !== 'sql' &&
-      node.operator.kind !== 'snapshot_sql'
-    )
-      return;
+    if (!udfOperator) return;
     const reference: UdfReference = {
       provider: entry.provider,
       name: entry.name,
       version: entry.version,
       kind: entry.kind,
     };
-    const others = node.operator.udfs.filter(
+    const others = udfOperator.udfs.filter(
       (current) =>
         current.provider !== reference.provider ||
         current.name !== reference.name ||
@@ -181,8 +173,7 @@ export function NodeInspector({
         current.kind !== reference.kind,
     );
     const udfs = checked ? [...others, reference] : others;
-    if (node.operator.kind === 'expression') patchExpression({ udfs });
-    else patchSql({ udfs });
+    patchNode({ operator: { ...udfOperator, udfs } });
   };
 
   return (
@@ -241,10 +232,13 @@ export function NodeInspector({
           </>
         )}
 
-        {(node.operator.kind === 'sql' || node.operator.kind === 'snapshot_sql') && (
+        {sql && (
           <>
-            {node.operator.kind === 'snapshot_sql' && (
+            {sql.kind === 'snapshot_sql' && (
               <p className="muted">每次输入都会替换整张关系表。请将输出直接连接到输出端。</p>
+            )}
+            {sql.kind === 'aligned_snapshot_sql' && (
+              <p className="muted">请直接绑定可精确重放的输入源。各输入的完整快照具有相同的 cut_id 时才执行查询。</p>
             )}
             <div className={'logic' + (large ? ' large-code' : '')}>
               <div className="spread">
@@ -271,17 +265,17 @@ export function NodeInspector({
                   key={node.id}
                   language="sql"
                   label="DataFusion SQL"
-                  value={node.operator.query}
+                  value={sql.query}
                   completions={sqlCompletions}
                   onChange={(query) => patchSql({ query })}
                 />
               </div>
             </div>
-            {streamMode && node.operator.kind === 'sql' && (
+            {streamMode && sql.kind === 'sql' && (
               <label>
                 聚合输出
                 <select
-                  value={node.operator.aggregate_output ?? 'snapshot'}
+                  value={sql.aggregate_output ?? 'snapshot'}
                   onChange={(event) => {
                     const mode = event.target.value;
                     if (mode === 'snapshot' || mode === 'changelog') {
@@ -498,13 +492,7 @@ export function NodeInspector({
           <summary>自定义函数</summary>
           {matchingUdfs.length === 0 && <p className="muted">未安装兼容的自定义函数。</p>}
           {matchingUdfs.map((entry) => {
-            const operatorUdfs =
-              node.operator.kind === 'expression' ||
-              node.operator.kind === 'sql' ||
-              node.operator.kind === 'snapshot_sql'
-                ? node.operator.udfs
-                : [];
-            const checked = operatorUdfs.some(
+            const checked = udfOperator?.udfs.some(
               (reference) =>
                 reference.provider === entry.provider &&
                 reference.name === entry.name &&

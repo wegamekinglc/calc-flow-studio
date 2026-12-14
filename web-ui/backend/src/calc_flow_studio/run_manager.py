@@ -248,6 +248,21 @@ _V5_PROVIDER_DEFAULTS = {
     "state_layouts": (),
 }
 
+# Studio v3 exposes the combined formats and options schema. Keep the
+# direction-specific core metadata off the wire and reject other extra fields.
+_V5_CONNECTOR_FIELDS = (
+    "finite_read",
+    "finite_write",
+    "finite_read_formats",
+    "finite_read_options_schema",
+    "finite_write_formats",
+    "finite_write_options_schema",
+    "stream_read_formats",
+    "stream_read_options_schema",
+    "stream_write_formats",
+    "stream_write_options_schema",
+)
+
 
 def _capability_wire_name(part: object) -> str:
     if not isinstance(part, str):
@@ -339,6 +354,9 @@ def _capabilities_response(
         for provider in runtime_document["providers"]:
             for field in _V5_PROVIDER_DEFAULTS:
                 del provider[field]
+        for connector in runtime_document["connectors"]:
+            for field in _V5_CONNECTOR_FIELDS:
+                connector.pop(field, None)
     parent_identities = {
         (
             (

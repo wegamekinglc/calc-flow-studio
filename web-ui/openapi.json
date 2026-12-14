@@ -3776,6 +3776,38 @@
               },
               {
                 "additionalProperties": false,
+                "description": "Version-aligned complete-relation SQL for stream graphs.",
+                "properties": {
+                  "aliases": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "kind": {
+                    "const": "aligned_snapshot_sql",
+                    "type": "string"
+                  },
+                  "query": {
+                    "type": "string"
+                  },
+                  "udfs": {
+                    "default": [],
+                    "items": {
+                      "$ref": "#/components/schemas/ProjectCreateRequest/$defs/UdfReference"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "query",
+                  "aliases"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
                 "description": "Same-schema multi-input forwarding for stream graphs.",
                 "properties": {
                   "kind": {
@@ -8419,6 +8451,38 @@
                   },
                   "kind": {
                     "const": "snapshot_sql",
+                    "type": "string"
+                  },
+                  "query": {
+                    "type": "string"
+                  },
+                  "udfs": {
+                    "default": [],
+                    "items": {
+                      "$ref": "#/components/schemas/ProjectDocument/$defs/UdfReference"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "query",
+                  "aliases"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Version-aligned complete-relation SQL for stream graphs.",
+                "properties": {
+                  "aliases": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "kind": {
+                    "const": "aligned_snapshot_sql",
                     "type": "string"
                   },
                   "query": {

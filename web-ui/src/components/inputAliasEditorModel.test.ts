@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { at, blankProject } from '../types';
+import { at, blankProject, type SqlOperator } from '../types';
 import {
   editSqlInputAliases,
   nextInputAlias,
   validateInputAlias,
 } from './inputAliasEditorModel';
 
-const sqlProject = (kind: 'sql' | 'snapshot_sql' = 'sql') => {
+const sqlProject = (kind: SqlOperator['kind'] = 'sql') => {
   const project = blankProject();
   return {
     ...project,
@@ -67,7 +67,7 @@ describe('SQL input aliases', () => {
     expect(validateInputAlias(' lhs ', 'left', ['left', 'right'])).toBeNull();
   });
 
-  it.each(['sql', 'snapshot_sql'] as const)('renames %s aliases, schema ports, and incoming edges', (kind) => {
+  it.each(['sql', 'snapshot_sql', 'aligned_snapshot_sql'] as const)('renames %s aliases, schema ports, and incoming edges', (kind) => {
     const project = sqlProject(kind);
     const updated = editSqlInputAliases(project, 'join', {
       type: 'rename',

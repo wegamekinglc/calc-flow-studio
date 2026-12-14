@@ -1,4 +1,4 @@
-import type { NodeConfig, OutputPreview } from '../types';
+import { isSqlOperator, type NodeConfig, type OutputPreview } from '../types';
 import { externalOutputs } from '../portNamesModel';
 import { externalInputs, findSource, sourceVersion, type Header, type Row, type RunPlan } from './model';
 
@@ -17,7 +17,7 @@ export interface Vertex {
 
 export const formula = (node: NodeConfig) => {
   const op = node.operator;
-  if (op.kind === 'sql' || op.kind === 'snapshot_sql') return op.query;
+  if (isSqlOperator(op)) return op.query;
   if (op.kind === 'expression') return op.expression;
   return JSON.stringify(op, null, 2);
 };
@@ -26,7 +26,7 @@ export const formula = (node: NodeConfig) => {
 // still have exact graph edges and their submitted configuration available.
 export function dependencies(node: NodeConfig, fields: string[]): string[] {
   const op = node.operator;
-  if (op.kind !== 'sql' && op.kind !== 'expression' && op.kind !== 'snapshot_sql') return [];
+  if (op.kind !== 'expression' && !isSqlOperator(op)) return [];
   if (op.kind !== 'expression' && op.aliases.length !== 1) return [];
   const text = formula(node).trim();
   const select = /^select\s+([\s\S]+?)\s+from\s+[\w"]+(?:\s+(?:group by|order by|where)\s+[^;]*)?;?$/i.exec(

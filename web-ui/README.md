@@ -72,6 +72,12 @@ UDFs. Each incoming batch replaces one whole relation; connect the output direct
 to a sink. Imported project-v3 documents also retain the core's cumulative
 sum/min/max/variance primitives and their state-layout version.
 
+For imported `aligned_snapshot_sql` nodes, the inspector shows the query,
+aliases and state. Bind each alias directly to a lossless, exactly replayable
+source that supplies complete snapshots with strictly increasing `cut_id`
+metadata. The query runs when every input supplies the same version.
+Connect outputs directly to sinks using `best_effort` or `at_least_once` delivery.
+
 For compact streaming SQL aggregates, choose **Retractions and upserts** under
 **Aggregate output** to emit changes with a `_cf_op` column. A Stream Join can
 use **Inner**, **Left semi**, or **Left anti**. Semi and anti joins emit the

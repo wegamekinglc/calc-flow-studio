@@ -32,7 +32,7 @@ export function titleOf(id: string) {
   return (
     titles[id] ??
     id.replace(
-      /^(expression|sql|snapshot_sql|stream_join|source)_(\d+)$/,
+      /^(expression|sql|snapshot_sql|aligned_snapshot_sql|stream_join|source)_(\d+)$/,
       (_, kind: string, n: string) =>
         (kind === 'source' ? '数据源' : operatorName[kind as NodeConfig['operator']['kind']]) + ' ' + n,
     )
@@ -53,6 +53,7 @@ export const operatorName: Record<NodeConfig['operator']['kind'], string> = {
   expression: '表达式',
   sql: 'DataFusion SQL',
   snapshot_sql: '快照 SQL',
+  aligned_snapshot_sql: '对齐快照 SQL',
   stream_join: '时序关联',
   stream_asof_join: '时点关联',
   window: '窗口聚合',
