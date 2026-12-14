@@ -104,6 +104,67 @@ describe('SQL input aliases', () => {
     expect(updated.graph.edges.map((edge) => edge.target_port)).toEqual(['left']);
   });
 
+  it('renames only the matching external batch input and preserves edited bindings', () => {
+    const base = sqlProject();
+    const source = at(base.data_sources);
+    const project = {
+      ...base,
+      graph: { ...base.graph, edges: [] },
+      data_sources: [{ ...source, input: 'right' }, { ...source, id: 'other', input: 'custom' }],
+    };
+    const updated = editSqlInputAliases(project, 'join', {
+      type: 'rename', alias: 'right', nextAlias: ' prices ',
+    });
+    expect(updated.data_sources).toEqual([{ ...source, input: 'prices' }, at(project.data_sources, 1)]);
+    expect(at(project.data_sources).input).toBe('right');
+  });
+
+  it('keeps bindings attached to their own nodes when external aliases become ambiguous', () => {
+    const base = sqlProject();
+    const other = at(blankProject().graph.nodes);
+    const source = at(base.data_sources);
+    const project = {
+      ...base,
+      graph: { ...base.graph, edges: [], nodes: [...base.graph.nodes, other] },
+      data_sources: [{ ...source, input: 'right' }, { ...source, id: 'other' }],
+    };
+    const renamed = editSqlInputAliases(project, 'join', {
+      type: 'rename', alias: 'right', nextAlias: 'input',
+    });
+    expect(renamed.data_sources.map((s) => s.input)).toEqual(['join.input', 'calculate.input']);
+    const restored = editSqlInputAliases(renamed, 'join', {
+      type: 'rename', alias: 'input', nextAlias: 'right',
+    });
+    expect(restored.data_sources).toEqual(project.data_sources);
+  });
+
+  it('leaves a custom stream binding alone when renaming an unbound alias', () => {
+    const base = sqlProject('aligned_snapshot_sql');
+    const project = {
+      ...base,
+      runtime: {
+        mode: 'stream' as const,
+        options: { checkpoint_interval_ms: 1000, max_batch_bytes: 1048576, max_batch_rows: 1024 },
+      },
+      graph: { ...base.graph, edges: [] },
+      data_sources: [],
+      sources: ['left', 'custom'].map((binding) => ({
+        binding,
+        connector: { name: 'file', provider: 'calc-flow-connectors', version: '2.0.0' },
+        options: { path: binding + '.json', format: 'json' },
+        format: null,
+        watermark: { policy: 'disabled' as const },
+        secrets: {},
+        schema: [],
+      })),
+    };
+    const updated = editSqlInputAliases(project, 'join', {
+      type: 'rename', alias: 'right', nextAlias: 'prices',
+    });
+    expect(updated.sources).toEqual(project.sources);
+    expect(at(updated.graph.nodes).operator).toMatchObject({ aliases: ['left', 'prices'] });
+  });
+
   it('adds a derived alias without materializing explicit ports', () => {
     const project = sqlProject();
     const derived = {

@@ -681,6 +681,69 @@ test('starts and observes a persistent continuous file job', async ({ page, requ
   }
 });
 
+test('renames an aligned snapshot input and round-trips both source bindings', async ({ page, request }) => {
+  const id = 'aligned_alias_e2e';
+  const url = `${projectsUrl}/${id}`;
+  const schema = [{ name: 'value', data_type: 'int64', nullable: true }];
+  const port = (name: string) => ({ name, kind: 'table', required: true, schema });
+  const aliases = ['lhs', 'rhs'];
+  const query = (right: string) => `SELECT lhs.value + ${right}.value AS value FROM lhs CROSS JOIN ${right}`;
+  const project = {
+    ...streamProject,
+    id,
+    graph: {
+      name: 'aligned-alias',
+      nodes: [{
+        id: 'aligned',
+        operator: { kind: 'aligned_snapshot_sql', query: query('rhs'), aliases },
+        input_ports: aliases.map(port),
+        output_ports: [port('output')],
+      }],
+    },
+    sources: aliases.map((binding) => ({
+      ...streamProject.sources[0], binding, schema, options: { path: binding + '.json', format: 'json' },
+    })),
+  };
+  const created = await postWithLaunchToken(request, projectsUrl, { data: project });
+  expect(created.status(), await created.text()).toBe(201);
+  try {
+    await page.goto('/');
+    await manage(page);
+    await page.getByLabel('选择指标', { exact: true }).selectOption(id);
+    await expect(page.getByLabel('节点名称', { exact: true })).toHaveValue('aligned');
+    await expect(page.getByRole('group', { name: 'Edge from input:rhs to aligned' })).toBeVisible();
+    await page.locator('.props summary').filter({ hasText: '输入别名' }).click();
+    const alias = page.getByRole('textbox', { name: '输入别名 2', exact: true });
+    await alias.fill('prices');
+    await alias.press('Enter');
+    await expect(page.getByRole('group', { name: 'Edge from input:prices to aligned' })).toBeVisible();
+    await page.getByRole('textbox', { name: 'DataFusion SQL', exact: true }).fill(query('prices'));
+    const save = page.waitForResponse(
+      (res) => res.url().endsWith(`/projects/${id}`) && res.request().method() === 'PUT',
+    );
+    await page.getByRole('button', { name: '校验', exact: true }).click();
+    const saved = await save;
+    expect(saved.status(), await saved.text()).toBe(200);
+    await expect(page.getByText('计算图编译通过')).toBeVisible();
+    const document = await saved.json();
+    expect(document.sources).toMatchObject([
+      { binding: 'lhs', options: { path: 'lhs.json' } },
+      { binding: 'prices', options: { path: 'rhs.json' } },
+    ]);
+    for (const format of ['json', 'yaml']) {
+      const exported = await request.get(`${url}/export?format=${format}`);
+      expect(exported.ok()).toBeTruthy();
+      const imported = await postWithLaunchToken(request, `${projectsUrl}/import?format=${format}&replace=true`, {
+        data: await exported.body(),
+      });
+      expect(imported.status(), await imported.text()).toBe(201);
+      expect(await imported.json()).toEqual(document);
+    }
+  } finally {
+    await deleteWithLaunchToken(request, url);
+  }
+});
+
 test.describe('persisted two-source SQL join', () => {
   test.beforeEach(async ({ request }) => {
     await deleteTwoSourceProject(request);
