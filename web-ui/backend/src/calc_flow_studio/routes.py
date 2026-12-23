@@ -69,6 +69,7 @@ from calc_flow_studio.project_comparison import (
     compare_projects,
 )
 from calc_flow_studio.run_manager import (
+    EVENT_REPLAY_LIMIT,
     CapabilitySnapshotError,
     RunManagerError,
 )
@@ -362,7 +363,9 @@ def register_project_routes(
         response_model=ParquetImportResponse,
         responses={
             413: {
-                "description": "Parquet upload or converted result exceeds its size limit",
+                "description": (
+                    "Parquet upload or converted result exceeds its size limit"
+                ),
                 "model": ParquetImportErrorResponse,
             },
             422: {
@@ -748,7 +751,11 @@ def register_job_routes(
         responses={
             200: {
                 "model": RunEvent,
-                "description": "SSE stream; each data field contains one RunEvent.",
+                "description": (
+                    "Each SSE data field contains one RunEvent. Resume after "
+                    "Last-Event-ID. Missing or expired cursors replay from the "
+                    f"oldest of the last {EVENT_REPLAY_LIMIT} events with original IDs."
+                ),
             }
         },
     )

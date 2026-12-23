@@ -7,7 +7,7 @@ import {
   type MouseEvent,
 } from 'react';
 
-import type { DataSourceFormat } from './dataSourceEditorModel';
+import { parseInlineJson, type DataSourceFormat } from './dataSourceEditorModel';
 
 export interface DataSourceDialogProps {
   readonly format: DataSourceFormat;
@@ -82,10 +82,9 @@ export function DataSourceDialog({
 
   const confirm = () => {
     if (format === 'inline_json') {
-      try {
-        JSON.parse(dataText);
-      } catch {
-        setError('内嵌 JSON 格式无效');
+      const parsed = parseInlineJson(dataText);
+      if (!parsed.ok) {
+        setError(parsed.error);
         return;
       }
     }

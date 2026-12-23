@@ -236,15 +236,23 @@ export function SearchBox({
     </label>
   );
 }
-export function exportRows(name: string, names: string[], rows: Row[]) {
-  const cell = (value: unknown) => {
+
+interface Column {
+  name: string;
+  type: string;
+}
+
+export function exportRows(name: string, columns: readonly Column[], rows: readonly Row[]) {
+  const cell = (value: unknown, type = '') => {
     let raw = value == null ? '' : display(value);
-    if (typeof value === 'string' && /^[\s]*[=+@-]/.test(raw)) raw = "'" + raw;
+    // The preview encodes large integers as decimal strings to preserve precision.
+    const negativeInteger = /^int(?:8|16|32|64)$/.test(type) && /^-[1-9]\d*$/.test(raw);
+    if (typeof value === 'string' && /^\s*[=+@-]/.test(raw) && !negativeInteger) raw = "'" + raw;
     return '"' + raw.replaceAll('"', '""') + '"';
   };
   const content = [
-    names.map(cell).join(','),
-    ...rows.map((r) => names.map((n) => cell(r[n])).join(',')),
+    columns.map((column) => cell(column.name)).join(','),
+    ...rows.map((row) => columns.map((column) => cell(row[column.name], column.type)).join(',')),
   ].join('\r\n');
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob(['\ufeff' + content], { type: 'text/csv;charset=utf-8' }));
@@ -262,7 +270,7 @@ export function Rows({
   onTrace,
 }: {
   rows: Row[];
-  columns: { name: string; type: string }[];
+  columns: Column[];
   name: string;
   selected?: Row;
   onPin?: (row: Row) => void;
@@ -280,7 +288,7 @@ export function Rows({
         <SearchBox value={query} set={setQuery} placeholder="筛选当前数据" />
         {selected && <button onClick={() => setOnly(!only)}>{only ? '显示全部' : '仅看选中记录'}</button>}
         <span className="lab-grow">{shown.length.toLocaleString()} 行</span>
-        <button className="btn small" disabled={!shown.length} onClick={() => exportRows(name, names, shown)}>
+        <button className="btn small" disabled={!shown.length} onClick={() => exportRows(name, columns, shown)}>
           <Download />
           导出 CSV
         </button>

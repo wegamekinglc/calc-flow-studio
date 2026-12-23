@@ -381,6 +381,48 @@ def test_resource_limits_use_exact_byte_contract(tmp_path: Path) -> None:
     }
 
 
+def test_job_event_window_replays_retained_ids_and_terminal_event(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def worker(_project_json: str, _commands: object, output: object) -> None:
+        for rows in range(1500):
+            output.put({"kind": "progress", "throughput_rows": rows})
+        output.put({"kind": "terminal", "state": "completed"})
+
+    monkeypatch.setattr(run_manager_module, "_execute_continuous_worker", worker)
+    (tmp_path / "input.json").write_text('{"value": 1}')
+    manager = RunManager(use_processes=False, checkpoint_directory=tmp_path / "state")
+    app = create_app(project_directory=tmp_path / "projects", run_manager=manager)
+    with TestClient(app) as client:
+        job = manager.submit_job(
+            ProjectDocument.model_validate(_stream_project(tmp_path))
+        )
+        _wait_for_status(manager, job.id, RunStatus.COMPLETED, timeout=10)
+        events = manager.events(job.id)
+        assert len(events) == 1024
+        assert events[-1].type == "terminal"
+        last = events[-1].sequence
+        assert last >= 1500
+        assert [r.rows for r in manager.list_results()[0].readings] == list(
+            range(1441, 1500)
+        )
+
+        def replay(after: int) -> list[int]:
+            response = client.get(
+                f"/api/v3/jobs/{job.id}/events", headers={"Last-Event-ID": str(after)}
+            )
+            assert response.status_code == 200
+            return [
+                int(line[4:])
+                for line in response.text.splitlines()
+                if line.startswith("id: ")
+            ]
+
+        assert replay(0) == list(range(last - 1023, last + 1))
+        assert replay(last - 2) == [last - 1, last]
+        assert replay(last) == []
+
+
 def test_job_lifecycle_checkpoint_sse_and_reconnect_are_payload_free(
     tmp_path: Path,
     controlled_manager: RunManager,

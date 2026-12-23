@@ -1209,6 +1209,78 @@ openManagement();
     expect(screen.getByRole('button', { name: '启动任务' })).toBeEnabled();
   });
 
+  it('edits the default batch input after opening a saved stream project', async () => {
+    const project: ProjectDocument = {
+      ...blankProject(), id: 'saved_stream', data_sources: [],
+      runtime: {
+        mode: 'stream',
+        options: { checkpoint_interval_ms: 30_000, max_batch_rows: 10, max_batch_bytes: 1024 },
+      },
+    };
+    const { save } = stubProjectSaving([project], (draft) => response(draft));
+    render(<App />);
+    await screen.findByRole('button', { name: '启动任务' });
+    fireEvent.click(screen.getByRole('button', { name: '批处理' }));
+    openSettings();
+    expect(screen.getByRole('button', { name: '编辑数据源 sample' })).toBeEnabled();
+    expect(screen.getByLabelText('数据 1 预览')).toHaveTextContent('"a": 1');
+    fireEvent.click(screen.getByRole('button', { name: '添加数据源' }));
+    commitDataSourceText('sample', '[{"a":11,"b":22}]');
+    commitDataSourceText('source_1', '[{"id":7}]');
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    await waitFor(() => expect(save).toHaveBeenCalledOnce());
+    expect(save.mock.calls[0]?.[0].data_sources).toMatchObject([
+      { id: 'sample', data: [{ a: 11, b: 22 }] },
+      { id: 'source_1', data: [{ id: 7 }] },
+    ]);
+  });
+
+  it('discards pending file reads on mode change without clearing the new batch read', async () => {
+    stubProjectSaving([blankProject()], (draft) => response(draft));
+    render(<App />);
+    await waitForStudio();
+    const load = (file: File) => {
+      openSettings();
+      fireEvent.change(screen.getByLabelText('加载文件 1'), { target: { files: [file] } });
+      closeSettings();
+    };
+    const save = screen.getByRole('button', { name: '保存' });
+    const old = delayedTextFile('old.json');
+    load(old.file);
+    expect(save).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: '流处理' }));
+    fireEvent.click(screen.getByRole('button', { name: '批处理' }));
+    expect(save).toBeEnabled();
+    const current = delayedTextFile('new.json');
+    load(current.file);
+    await act(async () => old.resolve('[{"a":99}]'));
+    expect(save).toBeDisabled();
+    openSettings();
+    expect(screen.getByLabelText('数据 1 预览')).not.toHaveTextContent('99');
+    await act(async () => current.resolve('[{"a":3}]'));
+    expect(save).toBeEnabled();
+    expect(screen.getByLabelText('数据 1 预览')).toHaveTextContent('[{"a":3}]');
+  });
+
+  it('requires replacement data before saving an unsafe stored input in another format', async () => {
+    const base = blankProject();
+    const dataText = '[{"a":9007199254740993,"b":2}]';
+    const project = { ...base, data_sources: [{ ...at(base.data_sources), data: JSON.parse(dataText) }] };
+    const { save } = stubProjectSaving([project], (draft) => response(draft));
+    render(<App />);
+    await waitForStudio();
+    openSettings();
+    expect(screen.getByText(/安全整数/)).toBeVisible();
+    fireEvent.change(screen.getByLabelText('格式 1'), { target: { value: 'json' } });
+    const button = screen.getByRole('button', { name: '保存' });
+    await act(async () => { fireEvent.click(button); });
+    expect(save).not.toHaveBeenCalled();
+    commitDataSourceText('sample', dataText);
+    fireEvent.click(button);
+    await waitFor(() => expect(save).toHaveBeenCalledOnce());
+    expect(save.mock.calls[0]?.[0].data_sources[0]).toMatchObject({ format: 'json', data: dataText });
+  });
+
   it('blocks every persistence action when a source draft is invalid', async () => {
     const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input);

@@ -53,6 +53,15 @@ describe('DataSourceDialog', () => {
       .toBeInTheDocument();
   });
 
+  it('keeps the exact unsafe integer visible for correction', () => {
+    const initialText = '[{"id":9007199254740993}]';
+    const props = renderDialog({ initialText });
+    fireEvent.click(screen.getByRole('button', { name: '确认' }));
+    expect(props.onConfirm).not.toHaveBeenCalled();
+    expect(screen.getByRole('textbox')).toHaveValue(initialText);
+    expect(screen.getByRole('textbox')).toHaveAccessibleDescription(/安全整数/);
+  });
+
   it.each(['json', 'csv', 'arrow_ipc'] as const)(
     'keeps %s text opaque on confirmation',
     (format) => {

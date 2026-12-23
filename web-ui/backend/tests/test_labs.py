@@ -24,6 +24,37 @@ DRAFT = {
 }
 
 
+def test_lab_error_contracts_cover_conflicts_missing_records_and_validation(tmp_path):
+    with TestClient(create_app(project_directory=tmp_path)) as client:
+        schema = client.get("/openapi.json").json()
+        text_error = client.post(BASE + "/sources", json=DRAFT)
+        request_error = client.post(BASE + "/inspect", json={})
+
+    assert text_error.status_code == request_error.status_code == 422
+    assert isinstance(text_error.json()["detail"], str)
+    assert isinstance(request_error.json()["detail"], list)
+    paths = schema["paths"]
+    for method, path, status in (
+        ("post", "/sources", "409"),
+        ("get", "/sources/{key}/{version}", "404"),
+        ("get", "/executions/{run_id}", "404"),
+    ):
+        response = paths[BASE + path][method]["responses"][status]
+        assert response["content"]["application/json"]["schema"] == {
+            "$ref": "#/components/schemas/HttpErrorResponse"
+        }
+    for path in ("/inspect", "/sources"):
+        response = paths[BASE + path]["post"]["responses"]["422"]
+        ref = response["content"]["application/json"]["schema"]["$ref"]
+        model = schema["components"]["schemas"][ref.rsplit("/", 1)[1]]
+        variants = model["properties"]["detail"]["anyOf"]
+        assert {"type": "string"} in variants
+        assert {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/RequestError"},
+        } in variants
+
+
 def test_publication_is_immutable_and_persists_typed_data(tmp_path):
     with TestClient(create_app(project_directory=tmp_path)) as client:
         assert client.get(BASE + "/sources").json() == []

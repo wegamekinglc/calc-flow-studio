@@ -5340,7 +5340,10 @@ export interface components {
             node_timings: {
                 [key: string]: components["schemas"]["NodeTimingPreview"];
             };
-            /** Outputs */
+            /**
+             * Outputs
+             * @description Batch table rows, array data and metadata encode integers outside JavaScript's safe integer range as decimal strings, including nested values.
+             */
             outputs: {
                 [key: string]: components["schemas"]["OutputPreview"];
             };
@@ -5500,6 +5503,11 @@ export interface components {
             signature: string;
             /** Version */
             version: number;
+        };
+        /** SourceInvalidResponse */
+        SourceInvalidResponse: {
+            /** Detail */
+            detail: string | components["schemas"]["RequestError"][];
         };
         /** SourceSample */
         SourceSample: {
@@ -6086,7 +6094,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description SSE stream; each data field contains one RunEvent. */
+            /** @description Each SSE data field contains one RunEvent. Resume after Last-Event-ID. Missing or expired cursors replay from the oldest of the last 1024 events with original IDs. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6248,6 +6256,15 @@ export interface operations {
                     "application/json": components["schemas"]["RunPlan"];
                 };
             };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HttpErrorResponse"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -6281,13 +6298,13 @@ export interface operations {
                     "application/json": components["schemas"]["SourceSample"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["SourceInvalidResponse"];
                 };
             };
         };
@@ -6365,13 +6382,22 @@ export interface operations {
                     "application/json": components["schemas"]["SourceVersion"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HttpErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["SourceInvalidResponse"];
                 };
             };
         };
@@ -6395,6 +6421,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SourceVersion"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HttpErrorResponse"];
                 };
             };
             /** @description Validation Error */

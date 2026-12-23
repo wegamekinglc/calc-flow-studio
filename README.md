@@ -119,11 +119,12 @@ uv run --no-sync --package calc-flow-studio calc-flow-web
 
 The packaged Studio wheel includes those frontend assets.
 
-**Batch** projects use **Run batch** and show calculated rows in **Results
-preview**. **Stream** projects use **Start job** and read their configured
-connector sources. The [Studio guide](docs/studio-guide.md) includes a complete
-file-stream example and troubleshooting for graph names and input paths.
-Use **Load example** to run a [Parquet strategy market value example](docs/studio-guide.md#run-the-strategy-market-value-example)
+For a batch project, click **运行批处理** and open **输出** to view the
+calculated rows. For a stream project, click **启动任务** to read the
+configured connector sources. The [Studio guide](docs/studio-guide.md) includes
+a file-stream example and troubleshooting for graph names and input paths.
+Click the indicator name at the top left, then choose **指标管理 → 加载示例**
+to try the [Parquet strategy market value example](docs/studio-guide.md#run-the-strategy-market-value-example)
 with ASOF Join in SQL batch or streaming mode.
 
 See [web-ui/README.md](web-ui/README.md) for the development workflow and

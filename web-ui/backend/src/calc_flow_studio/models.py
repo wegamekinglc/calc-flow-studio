@@ -16,6 +16,7 @@ from pydantic import (
     StrictBool,
     StrictInt,
     ValidationError,
+    field_serializer,
     field_validator,
     model_validator,
 )
@@ -535,6 +536,13 @@ class OutputFieldPreview(StrictModel):
     nullable: StrictBool
 
 
+def _preview_json(value: object):
+    # Keep exact integers for server-side comparisons. Convert only on the wire.
+    from calc_flow_studio.output_preview import json_safe
+
+    return json_safe(value, lossless_integers=True)
+
+
 class TableOutputPreview(StrictModel):
     kind: Literal["table"] = "table"
     total_rows: StrictInt = Field(ge=0)
@@ -545,6 +553,10 @@ class TableOutputPreview(StrictModel):
     )
     rows: tuple[dict[str, JSONValue], ...]
     metadata: dict[str, JSONValue]
+
+    _serialize_values = field_serializer("rows", "metadata", when_used="json")(
+        _preview_json
+    )
 
     @field_validator("rows", mode="before")
     @classmethod
@@ -573,6 +585,10 @@ class ArrayOutputPreview(StrictModel):
     truncated: StrictBool
     data: JSONValue
     metadata: dict[str, JSONValue]
+
+    _serialize_values = field_serializer("data", "metadata", when_used="json")(
+        _preview_json
+    )
 
     @field_validator("data", "metadata", mode="before")
     @classmethod
@@ -657,10 +673,18 @@ class DataFusionMetricPreview(StrictModel):
 
 
 class RunResultPreview(StrictModel):
-    outputs: dict[str, OutputPreview]
+    outputs: dict[str, OutputPreview] = Field(
+        description=(
+            "Batch table rows, array data and metadata encode integers outside "
+            "JavaScript's safe integer range as decimal strings, including nested "
+            "values."
+        )
+    )
     node_timings: dict[str, NodeTimingPreview]
     datafusion_metrics: tuple[DataFusionMetricPreview, ...]
     metadata: dict[str, JSONValue]
+
+    _serialize_metadata = field_serializer("metadata", when_used="json")(_preview_json)
 
     @field_validator("metadata", mode="before")
     @classmethod

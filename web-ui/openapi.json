@@ -12258,6 +12258,7 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/OutputPreview"
             },
+            "description": "Batch table rows, array data and metadata encode integers outside JavaScript's safe integer range as decimal strings, including nested values.",
             "title": "Outputs",
             "type": "object"
           }
@@ -12652,6 +12653,30 @@
           "signature"
         ],
         "title": "SourceHeader",
+        "type": "object"
+      },
+      "SourceInvalidResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RequestError"
+                },
+                "type": "array"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "SourceInvalidResponse",
         "type": "object"
       },
       "SourceSample": {
@@ -13764,7 +13789,7 @@
                 }
               }
             },
-            "description": "SSE stream; each data field contains one RunEvent."
+            "description": "Each SSE data field contains one RunEvent. Resume after Last-Event-ID. Missing or expired cursors replay from the oldest of the last 1024 events with original IDs."
           },
           "422": {
             "content": {
@@ -13954,6 +13979,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -13996,11 +14031,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/SourceInvalidResponse"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Unprocessable Content"
           }
         },
         "summary": "Inspect Source"
@@ -14094,15 +14129,25 @@
             },
             "description": "Successful Response"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/SourceInvalidResponse"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Unprocessable Content"
           }
         },
         "summary": "Publish Source"
@@ -14141,6 +14186,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
           },
           "422": {
             "content": {

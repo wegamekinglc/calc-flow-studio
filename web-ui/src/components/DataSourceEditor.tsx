@@ -103,7 +103,7 @@ export function DataSourceEditor({
     setActiveEditor({
       key: draft.key,
       format: source.format as DataSourceFormat,
-      initialText: draft.dataText,
+      initialText: draft.dataText ?? '',
       sourceLabel: source.id || String(index + 1),
     });
   };

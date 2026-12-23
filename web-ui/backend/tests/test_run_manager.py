@@ -2735,6 +2735,48 @@ def test_json_safe_and_result_payload_normalize_transport_values() -> None:
     assert payload["metadata"] == {"run_id": "run", "value": None}
 
 
+def test_batch_preview_preserves_nested_large_integers_on_json_round_trip() -> None:
+    safe = 2**53 - 1
+    table = pa.table(
+        {
+            "nested": [{"values": [safe, -safe, safe + 1, -(2**63)]}],
+            "unsigned": pa.array([2**64 - 1], type=pa.uint64()),
+        }
+    )
+
+    class ArrayBatch:
+        kind = "array"
+        backend = "numpy"
+        metadata = {"id": 2**53 + 1}
+        array = pa.array([safe, 2**53 + 1]).to_numpy()
+        num_rows = 2
+
+    class Result:
+        outputs = {
+            "table": Batch.from_pyarrow(table, metadata={"id": -(2**53 + 1)}),
+            "array": ArrayBatch(),
+        }
+        node_timings = {}
+        datafusion_metrics = []
+        metadata = {"id": 2**53 + 1}
+
+    preview = RunResultPreview.model_validate(_result_payload(Result(), output_rows=2))
+    # The server also uses these rows for exact batch/stream comparisons.
+    assert preview.outputs["table"].rows[0]["unsigned"] == 2**64 - 1
+    body = json.loads(preview.model_dump_json())
+    outputs = body["outputs"]
+    assert outputs["table"]["rows"] == [
+        {
+            "nested": {"values": [safe, -safe, str(safe + 1), str(-(2**63))]},
+            "unsigned": str(2**64 - 1),
+        }
+    ]
+    assert outputs["table"]["metadata"]["id"] == "-9007199254740993"
+    assert outputs["array"]["data"] == [safe, "9007199254740993"]
+    assert outputs["array"]["metadata"]["id"] == "9007199254740993"
+    assert body["metadata"]["id"] == "9007199254740993"
+
+
 def test_result_payload_preserves_table_and_array_boundary_cases() -> None:
     class TableBatch:
         kind = "table"

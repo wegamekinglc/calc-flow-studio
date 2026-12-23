@@ -1,6 +1,6 @@
 import { manage, closeProject, configure, finish, monitor } from './workspace';
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 import { deleteWithLaunchToken, postWithLaunchToken } from './session';
@@ -525,6 +525,44 @@ test('runs the default batch example and shows its calculated rows', async ({ pa
   await manage(page);
   const projectId = await page.getByLabel('选择指标', { exact: true }).inputValue();
   await deleteWithLaunchToken(page.request, `${projectsUrl}/${projectId}`);
+});
+
+test('rejects unsafe inline integers and exports an exact large batch result', async ({ page }) => {
+  await page.goto('/');
+  await manage(page);
+  await page.getByRole('button', { name: '新建指标', exact: true }).click();
+  await configure(page);
+  await page.getByRole('button', { name: '编辑数据源 sample' }).click();
+  const editor = page.getByRole('textbox', { name: '数据源内容 sample' });
+  const confirm = page.getByRole('button', { name: '确认', exact: true });
+  await editor.fill('[{"a":9007199254740993,"b":0}]');
+  await confirm.click();
+  await expect(editor).toHaveAccessibleDescription(/安全整数/);
+  await expect(editor).toHaveValue('[{"a":9007199254740993,"b":0}]');
+  await editor.fill(
+    '[{"a":9007199254740991,"b":2,"-123":1,"label":"-9007199254740995"},' +
+    '{"a":-9007199254740991,"b":-2,"-123":2,"label":"=1+1"}]',
+  );
+  await confirm.click();
+  await finish(page);
+  await page.getByRole('button', { name: '预览草稿' }).click();
+  const output = page.getByRole('region', { name: '批处理输出 output' });
+  await expect(output.getByRole('cell', { name: '9007199254740993', exact: true })).toBeVisible();
+  await page.getByRole('navigation', { name: '主导航' }).getByRole('button', { name: '输出' }).click();
+  await expect(page.getByRole('cell', { name: '9007199254740993', exact: true })).toBeVisible();
+  const downloadCsv = async () => {
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: '导出 CSV' }).click();
+    return readFile(await (await download).path(), 'utf8');
+  };
+  const csv = await downloadCsv();
+  expect(csv).toContain('"9007199254740993"');
+  expect(csv).toContain('"-9007199254740993"');
+  expect(csv).toContain(`"'-123"`);
+  expect(csv).toContain(`"'-9007199254740995"`);
+  expect(csv).toContain(`"'=1+1"`);
+  await page.getByRole('button', { name: '时序图', exact: true }).click();
+  expect(await downloadCsv()).toBe(csv);
 });
 
 test('switches the default batch example to a working file stream', async ({ page }) => {
