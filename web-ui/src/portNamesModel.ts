@@ -32,6 +32,21 @@ export const derivedOutputNames = (node: NodeConfig): string[] => {
   return ['output'];
 };
 
+const inputKey = (id: string, port: string) => JSON.stringify([id, port]);
+
+export const externalInputs = (graph: ProjectDocument['graph']) => {
+  const connected = new Set(graph.edges.map((edge) => inputKey(edge.target_node, edge.target_port)));
+  const inputs = graph.nodes.flatMap((node) => derivedInputNames(node)
+    .filter((port) => !connected.has(inputKey(node.id, port)))
+    .map((port) => ({ id: node.id, port })));
+  const counts = new Map<string, number>();
+  for (const { port } of inputs) counts.set(port, (counts.get(port) ?? 0) + 1);
+  return inputs.map((input) => ({
+    ...input,
+    binding: counts.get(input.port) === 1 ? input.port : `${input.id}.${input.port}`,
+  }));
+};
+
 export const externalOutputs = (graph: ProjectDocument['graph']) => {
   const connected = new Set(graph.edges.map((edge) => `${edge.source_node}.${edge.source_port}`));
   const outputs = graph.nodes.flatMap((node) => derivedOutputNames(node)
@@ -55,12 +70,37 @@ const qualifiedOutput = (output: OutputIdentity): string => `${output.nodeId}.${
 export const withProjectGraph = (
   project: ProjectDocument,
   graph: ProjectDocument['graph'],
+  rename?: { nodeId: string; from: string; to: string },
 ): ProjectDocument => {
+  // Adding or removing a port can change the binding on another node.
+  const inputs = new Map(externalInputs(graph).map(({ id, port, binding }) =>
+    [inputKey(id, port), binding] as const));
+  const changes = new Map<string, string>();
+  const trackInput = (id: string, port: string, binding: string) => {
+    const name = rename?.nodeId === id && rename.from === port ? rename.to : port;
+    const next = inputs.get(inputKey(id, name)) ?? `${id}.${name}`;
+    if (next !== binding) changes.set(binding, next);
+  };
+  // A connected source follows port renames under its qualified name until disconnected.
+  for (const { target_node: id, target_port: port } of project.graph.edges) {
+    trackInput(id, port, `${id}.${port}`);
+  }
+  for (const { id, port, binding } of externalInputs(project.graph)) {
+    trackInput(id, port, binding);
+  }
   const previous = new Map(externalOutputs(project.graph).map((output) => [output.binding, output]));
   const current = new Map(externalOutputs(graph).map((output) => [qualifiedOutput(output), output.binding]));
   return {
     ...project,
     graph,
+    sources: project.sources.map((source) => {
+      const binding = changes.get(source.binding);
+      return binding === undefined ? source : { ...source, binding };
+    }),
+    data_sources: project.data_sources.map((source) => {
+      const input = changes.get(source.input);
+      return input === undefined ? source : { ...source, input };
+    }),
     sinks: project.sinks.map((sink) => {
       const output = previous.get(sink.binding);
       const identity = output ? qualifiedOutput(output) : sink.binding;

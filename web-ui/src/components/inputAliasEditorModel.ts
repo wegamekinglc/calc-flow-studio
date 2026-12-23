@@ -1,5 +1,4 @@
 import { isSqlOperator, type EditableProject, type NodeConfig, type PortConfig } from '../types';
-import { externalInputs } from '../labs/model';
 import { withProjectGraph } from '../portNamesModel';
 
 export type SqlInputAliasEdit =
@@ -97,27 +96,7 @@ export const editSqlInputAliases = (
     ),
     edges,
   };
-  if (edit.type !== 'rename') return withProjectGraph(project, graph);
-
-  // A rename can also qualify or unqualify the same port on another node.
-  // Match by endpoint so custom bindings and internally connected inputs stay intact.
-  const inputs = externalInputs(graph);
-  const renamed = new Map<string, string>();
-  for (const { id, port, binding } of externalInputs(project.graph)) {
-    const name = id === nodeId && port === edit.alias ? edit.nextAlias.trim() : port;
-    const next = inputs.find((input) => input.id === id && input.port === name);
-    if (next && next.binding !== binding) renamed.set(binding, next.binding);
-  }
-  return {
-    ...project,
-    graph,
-    sources: project.sources.map((source) => {
-      const binding = renamed.get(source.binding);
-      return binding === undefined ? source : { ...source, binding };
-    }),
-    data_sources: project.data_sources.map((source) => {
-      const input = renamed.get(source.input);
-      return input === undefined ? source : { ...source, input };
-    }),
-  };
+  return withProjectGraph(project, graph, edit.type === 'rename'
+    ? { nodeId, from: edit.alias, to: edit.nextAlias.trim() }
+    : undefined);
 };

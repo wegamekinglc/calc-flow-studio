@@ -46,10 +46,20 @@ Batch execution uses the project's input data and bounded preview options.
 
 Preview states include `pending`, `running`, `completed`, `failed`, `cancelled`,
 and `timed_out`. Completed responses contain output schemas, rows, truncation
-flags, and execution diagnostics. Stream jobs use `/api/v3/jobs` and persist
+flags, and execution diagnostics. Batch table rows, array data, metadata and
+stream preview rows use decimal strings for integers outside JavaScript's
+safe range, including nested values.
+
+Stream jobs use `/api/v3/jobs` and persist
 their output through configured sinks. `GET /api/v3/jobs/{job_id}/outputs`
 returns bounded previews of committed Parquet file sink rows, keyed by output
 binding. Interactive API documentation is served at `/docs`; the old v2 run
 endpoints remain removed.
+
+`GET /api/v3/jobs/{job_id}/events` retains the latest 1,024 events per job.
+Reconnect with `Last-Event-ID` to resume after that event. A missing or
+expired cursor starts at the oldest retained event. IDs stay monotonic, so a
+gap identifies events that have expired. The input readings in the results
+list still use the last 60 events.
 
 Calc Flow Studio is licensed under Apache-2.0.

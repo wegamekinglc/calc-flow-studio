@@ -9,11 +9,14 @@ import math
 import multiprocessing
 import os
 import queue
+from collections import deque
 from contextlib import suppress
 from dataclasses import asdict, dataclass
+from dataclasses import field as dataclass_field
 from datetime import UTC, datetime
 from functools import lru_cache
 from io import BytesIO
+from itertools import islice
 from pathlib import Path
 from threading import Condition, Event, RLock, Thread, current_thread
 from time import monotonic
@@ -121,6 +124,8 @@ TERMINAL_STATUSES = frozenset(
     }
 )
 _JOB_POLL_INTERVAL = 0.1
+EVENT_REPLAY_LIMIT = 1024
+_READING_WINDOW = 60
 
 
 @dataclass(slots=True)
@@ -1164,6 +1169,18 @@ def _execute_worker(
             )
 
 
+def _event_buffer() -> deque[RunEvent]:
+    return deque(maxlen=EVENT_REPLAY_LIMIT)
+
+
+def _recent_events(events: deque[RunEvent], count: int) -> tuple[RunEvent, ...]:
+    if count <= 0:
+        return ()
+    # Read only the requested tail, even on frequent reconnects or status polls.
+    latest = list(islice(reversed(events), min(count, len(events))))
+    return tuple(reversed(latest))
+
+
 @dataclass(slots=True)
 class _RunHandle:
     plan: RunPlan
@@ -1175,7 +1192,8 @@ class _RunHandle:
     finished_at: datetime | None = None
     error: str | None = None
     result: RunResultPreview | None = None
-    events: tuple[RunEvent, ...] = ()
+    events: deque[RunEvent] = dataclass_field(default_factory=_event_buffer)
+    next_sequence: int = 0
     worker: Any = None
     output_queue: Any = None
     monitor: Thread | None = None
@@ -1199,7 +1217,8 @@ class _JobHandle:
     error_code: str | None = None
     reason_code: str | None = None
     error: str | None = None
-    events: tuple[RunEvent, ...] = ()
+    events: deque[RunEvent] = dataclass_field(default_factory=_event_buffer)
+    next_sequence: int = 0
     worker: Any = None
     commands: Any = None
     output_queue: Any = None
@@ -1793,7 +1812,7 @@ class RunManager:
                     ),
                     readings=[
                         InputReading(at=event.timestamp, rows=event.throughput_rows)
-                        for event in handle.events[-60:]
+                        for event in _recent_events(handle.events, _READING_WINDOW)
                         if event.throughput_rows is not None
                     ]
                     if isinstance(handle, _JobHandle) and len(handle.plan.inputs) == 1
@@ -1900,13 +1919,8 @@ class RunManager:
     def wait_for_events(
         self, run_id: str, *, after_sequence: int, timeout: float
     ) -> tuple[tuple[RunEvent, ...], RunStatus]:
-        terminal = {
-            RunStatus.COMPLETED,
-            RunStatus.FAILED,
-            RunStatus.CANCELLED,
-            RunStatus.TIMED_OUT,
-        }
-        next_index = max(after_sequence + 1, 0)
+        """Replay after the cursor, starting at the oldest retained event on expiry."""
+        requested = max(after_sequence + 1, 0)
 
         def current_handle() -> _RunHandle | _JobHandle:
             if run_id in self._jobs:
@@ -1915,12 +1929,15 @@ class RunManager:
 
         def ready() -> bool:
             handle = current_handle()
-            return len(handle.events) > next_index or handle.status in terminal
+            return (
+                handle.next_sequence > requested or handle.status in TERMINAL_STATUSES
+            )
 
         with self._event_condition:
             self._event_condition.wait_for(ready, timeout=timeout)
             handle = current_handle()
-            return handle.events[next_index:], handle.status
+            pending = handle.next_sequence - requested
+            return _recent_events(handle.events, pending), handle.status
 
     def cancel(self, run_id: str) -> RunResponse:
         with self._lock:
@@ -2420,16 +2437,16 @@ class RunManager:
         **progress: object,
     ) -> None:
         """Append one event to a handle and wake every waiter."""
-        handle.events = (
-            *handle.events,
+        handle.events.append(
             RunEvent(
-                sequence=len(handle.events),
+                sequence=handle.next_sequence,
                 timestamp=datetime.now(UTC),
                 type=event_type,
                 message=message,
                 **progress,
-            ),
+            )
         )
+        handle.next_sequence += 1
         self._event_condition.notify_all()
 
     def _job_event(

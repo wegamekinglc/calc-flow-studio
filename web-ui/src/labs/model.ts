@@ -1,5 +1,5 @@
 import type { components } from '../api/schema';
-import { derivedInputNames } from '../portNamesModel';
+import { derivedInputNames, externalInputs } from '../portNamesModel';
 import { blankProject, type ProjectDocument, type ProjectSourceBinding } from '../types';
 
 type Models = components['schemas'];
@@ -56,18 +56,7 @@ export function findSource(headers: Header[], ref: Ref, at?: string) {
   return matches.length === 1 ? matches[0] : undefined;
 }
 
-export function externalInputs(graph: Graph) {
-  const linked = new Set(graph.edges.map((e) => e.target_node + '.' + e.target_port));
-  const inputs = graph.nodes.flatMap((node) =>
-    derivedInputNames(node)
-      .filter((port) => !linked.has(node.id + '.' + port))
-      .map((port) => ({ id: node.id, port })),
-  );
-  return inputs.map((p) => ({
-    ...p,
-    binding: inputs.filter((i) => i.port === p.port).length > 1 ? p.id + '.' + p.port : p.port,
-  }));
-}
+export { externalInputs };
 
 const file = { name: 'file', provider: 'calc-flow-connectors', version: '2.0.0' };
 

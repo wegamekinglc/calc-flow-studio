@@ -23,7 +23,7 @@ from calc_flow_studio.lab_models import (
     stream_signature,
 )
 from calc_flow_studio.lab_samples import sample_sources
-from calc_flow_studio.models import StrictModel
+from calc_flow_studio.models import HttpErrorResponse, RequestError, StrictModel
 from calc_flow_studio.routes import API_PREFIX, ProjectStoreProtocol, RunManagerProtocol
 
 
@@ -31,6 +31,10 @@ class ProjectInputs(StrictModel):
     inputs: list[InputRef]
     name: str
     id: str
+
+
+class SourceInvalidResponse(StrictModel):
+    detail: str | list[RequestError]
 
 
 def version_signature(
@@ -166,7 +170,10 @@ def register_lab_routes(
                 )
         return headers
 
-    @app.get(f"{prefix}/sources/{{key}}/{{version}}")
+    @app.get(
+        f"{prefix}/sources/{{key}}/{{version}}",
+        responses={404: {"model": HttpErrorResponse}},
+    )
     def get_version(key: str, version: int) -> SourceVersion:
         if version == 0:
             source = sample_sources().get(key)
@@ -181,12 +188,19 @@ def register_lab_routes(
             raise HTTPException(404, "数据源版本不存在")
         return SourceVersion.model_validate_json(row[0])
 
-    @app.post(f"{prefix}/inspect")
+    @app.post(f"{prefix}/inspect", responses={422: {"model": SourceInvalidResponse}})
     async def inspect_source(draft: SourceDraft) -> SourceSample:
         async with slots:
             return await preview_source(draft)
 
-    @app.post(f"{prefix}/sources", status_code=201)
+    @app.post(
+        f"{prefix}/sources",
+        status_code=201,
+        responses={
+            409: {"model": HttpErrorResponse},
+            422: {"model": SourceInvalidResponse},
+        },
+    )
     async def publish_source(draft: SourceDraft) -> SourceVersion:
         if not draft.fields:
             raise HTTPException(422, "请先确认 Schema")
@@ -208,7 +222,10 @@ def register_lab_routes(
     def list_results() -> list[ResultRun]:
         return manager.list_results()
 
-    @app.get(f"{prefix}/executions/{{run_id}}")
+    @app.get(
+        f"{prefix}/executions/{{run_id}}",
+        responses={404: {"model": HttpErrorResponse}},
+    )
     def result_plan(run_id: str) -> RunPlan:
         try:
             return manager.result_plan(run_id)

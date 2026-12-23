@@ -93,6 +93,9 @@ card's latest confirmed text and keeps typing in a temporary draft:
 - **Confirm** validates inline JSON and applies valid text to the card. Invalid
   inline JSON stays in the dialog with an error; JSON/JSONL, CSV, and Arrow IPC
   text remains opaque at this step.
+- Inline JSON rejects integers outside `-9007199254740991` to
+  `9007199254740991`, including nested values. Use JSON text or Arrow IPC
+  for large integer columns, or quote identifiers that should be strings.
 - **Cancel**, the close button, Escape, or a backdrop click discards the
   temporary draft and leaves the card unchanged.
 - Confirming does not save or validate the whole project. Subsequent **Save**

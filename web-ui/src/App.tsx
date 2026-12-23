@@ -341,9 +341,7 @@ export default function App() {
   const [progress, setProgress] = useState<JobEvent | null>(null);
   const { busy, run } = useBusyAction(setMessage);
 
-  const [pendingFileReads, setPendingFileReads] = useState(0);
   const [pendingFileReadKeys, setPendingFileReadKeys] = useState<ReadonlySet<string>>(() => new Set());
-  const pendingFileReadsRef = useRef(0);
   const pendingFileReadKeyCountsRef = useRef(new Map<string, number>());
   const fileReadTokensRef = useRef(new Map<string, symbol>());
 
@@ -356,6 +354,8 @@ export default function App() {
   const resetSourceDrafts = useCallback(
     (sources: EditableProject['data_sources']) => {
       fileReadTokensRef.current.clear();
+      pendingFileReadKeyCountsRef.current.clear();
+      setPendingFileReadKeys(new Set());
       updateSourceDrafts(createDataSourceDrafts(sources));
     },
     [updateSourceDrafts],
@@ -479,11 +479,12 @@ export default function App() {
     (update: ProjectUpdate) => {
       const next = typeof update === 'function' ? update(projectRef.current) : update;
       if (next !== projectRef.current) noteEdit();
+      if (next.runtime.mode !== projectRef.current.runtime.mode) resetSourceDrafts(next.data_sources);
       projectRef.current = next;
       setProject(next);
       setValidation(null);
     },
-    [noteEdit],
+    [noteEdit, resetSourceDrafts],
   );
 
   const handleJobUpdate = useCallback((next: JobResponse) => {
@@ -660,7 +661,7 @@ export default function App() {
       setProject(prepared);
       return prepared;
     }
-    if (pendingFileReadsRef.current > 0) {
+    if (pendingFileReadKeyCountsRef.current.size > 0) {
       setMessage('数据源文件仍在加载');
       return null;
     }
@@ -786,7 +787,9 @@ export default function App() {
     if (field === 'format') {
       if (draftKey) fileReadTokensRef.current.delete(draftKey);
       updateSourceDrafts((current) =>
-        current.map((draft, currentIndex) => (currentIndex === index ? { ...draft, error: null } : draft)),
+        current.map((draft, currentIndex) =>
+          currentIndex === index && draft.dataText !== null ? { ...draft, error: null } : draft,
+        ),
       );
     }
   };
@@ -833,8 +836,6 @@ export default function App() {
         : -1;
     };
 
-    pendingFileReadsRef.current += 1;
-    setPendingFileReads(pendingFileReadsRef.current);
     const keyCounts = pendingFileReadKeyCountsRef.current;
     keyCounts.set(draftKey, (keyCounts.get(draftKey) ?? 0) + 1);
     setPendingFileReadKeys(new Set(keyCounts.keys()));
@@ -850,15 +851,12 @@ export default function App() {
       if (fileReadTokensRef.current.get(draftKey) === fileReadToken) {
         fileReadTokensRef.current.delete(draftKey);
       }
-      pendingFileReadsRef.current = Math.max(0, pendingFileReadsRef.current - 1);
-      setPendingFileReads(pendingFileReadsRef.current);
-      const remainingForKey = Math.max(0, (keyCounts.get(draftKey) ?? 0) - 1);
-      if (remainingForKey > 0) {
-        keyCounts.set(draftKey, remainingForKey);
-      } else {
-        keyCounts.delete(draftKey);
+      const count = keyCounts.get(draftKey);
+      if (count !== undefined) {
+        if (count > 1) keyCounts.set(draftKey, count - 1);
+        else keyCounts.delete(draftKey);
+        setPendingFileReadKeys(new Set(keyCounts.keys()));
       }
-      setPendingFileReadKeys(new Set(keyCounts.keys()));
     }
   };
 
@@ -1000,7 +998,7 @@ export default function App() {
     replaceEditableProject(loaded, true);
   };
 
-  const persistenceBusy = busy || pendingFileReads > 0;
+  const persistenceBusy = busy || pendingFileReadKeys.size > 0;
   const cancellingJob = activeJob && job.id === cancellingJobId;
   const buildBlocked =
     initializing || persistenceBusy || (authoring === 'python' && pythonDraft.source === null);

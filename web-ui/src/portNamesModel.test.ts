@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { derivedInputNames, derivedOutputNames } from './portNamesModel';
-import type { NodeConfig, SqlOperator } from './types';
+import { derivedInputNames, derivedOutputNames, withProjectGraph } from './portNamesModel';
+import { blankProject, type NodeConfig, type SqlOperator } from './types';
 
 const streamJoinNode = (): NodeConfig => ({
   id: 'join',
@@ -70,6 +70,20 @@ const externalNode = (): NodeConfig => ({
     version: '1',
     options: {},
   },
+});
+
+describe('withProjectGraph', () => {
+  it('restores the original external binding when an incoming edge is undone', () => {
+    const base = blankProject();
+    const graph = { ...base.graph, nodes: [...base.graph.nodes, sqlNode()] };
+    const project = { ...base, graph };
+    const connected = withProjectGraph(project, {
+      ...graph,
+      edges: [{ source_node: 'sql', source_port: 'output', target_node: 'calculate', target_port: 'input' }],
+    });
+    expect(connected.data_sources[0]?.input).toBe('calculate.input');
+    expect(withProjectGraph(connected, graph).data_sources).toEqual(project.data_sources);
+  });
 });
 
 describe('derivedInputNames', () => {

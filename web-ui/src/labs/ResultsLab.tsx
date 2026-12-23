@@ -186,7 +186,7 @@ export function ResultsLab(props: Props) {
           record={(status, keys) =>
             setHistory((prev) =>
               prev?.map((h) =>
-                h.id === run.id ? { ...h, status, outputs: keys.length ? keys : h.outputs } : h,
+                h.id === run.id ? { ...h, status, outputs: h.outputs.length ? h.outputs : keys } : h,
               ),
             )
           }
@@ -283,9 +283,10 @@ function RunDetails({
       clearTimeout(timer);
     };
   }, [run.id, stream, paused, revision]);
+  // A stream preview only contains sinks with committed rows so far.
   const names = Object.keys(outputs);
-  if (!names.length && plan) names.push(...externalOutputs(plan.graph).map((o) => o.binding));
-  const name = names.includes(output) ? output : (names[0] ?? '');
+  if (!output && !names.length && plan) names.push(...externalOutputs(plan.graph).map((o) => o.binding));
+  const name = output || (names[0] ?? '');
   const table = outputs[name];
   const numeric = table?.kind === 'table' ? columns(table).values : [];
   const value = numeric.find((c) => c.name === field)?.name ?? numeric.at(-1)?.name ?? '';
@@ -337,16 +338,7 @@ function RunDetails({
               </button>
             )}
             {table?.kind === 'table' && view !== 'table' && (
-              <button
-                className="btn"
-                onClick={() =>
-                  exportRows(
-                    name,
-                    table.schema.map((c) => c.name),
-                    table.rows,
-                  )
-                }
-              >
+              <button className="btn" onClick={() => exportRows(name, table.schema, table.rows)}>
                 <Download />
                 导出 CSV
               </button>

@@ -14,8 +14,14 @@ development frontend opens at `http://127.0.0.1:5173`.
 Studio opens in **计算** (Calculation) with a calculation canvas.
 Click the indicator name at the top left to open **指标管理**. Use **运行配置**
 for local inputs, connector options and output bindings.
-Existing project-v3 documents work without migration. The three tabs share the
-current draft and the local service.
+The three tabs share the current draft and the local service.
+
+The project format remains v3. Before reopening older projects, follow the
+[upgrade steps](../README.md#run) to remove the obsolete rolling field
+`graph.nodes[].operator.spec.numerical_profile` and check whether a stream
+needs a fresh checkpoint lineage. Keep the old checkpoints and sink output
+together for rollback. Use a fresh sink destination if replay could duplicate
+previous output.
 
 ### 数据 · Data
 
