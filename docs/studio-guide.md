@@ -327,9 +327,11 @@ are decimal strings, including in nested values.
 In **任务监控**, **事件时间线** shows the first observed sequence number
 and the latest 100 event summaries for this job. Each row shows the sequence
 number, timestamp, event type and checkpoint number when available. Studio
-checks continuity before applying the **事件类型** filter. A late connection
-establishes a starting point. A later jump marks the range the browser did
-not observe. It does not establish checkpoint failure or missing output rows.
+checks continuity before applying the **事件类型** filter. If optional Join or
+ASOF metrics fail validation, Studio keeps the otherwise valid event summary
+and skips that progress sample. A late connection establishes a starting
+point. A later jump marks the range the browser did not observe. A gap alone
+cannot establish checkpoint failure or missing output rows.
 Status polling cannot supply event sequences. Switching jobs or reloading
 clears the timeline.
 

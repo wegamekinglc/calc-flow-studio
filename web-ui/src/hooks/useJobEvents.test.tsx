@@ -162,6 +162,32 @@ describe('useJobEvents', () => {
     expect(FakeEventSource.instances).toHaveLength(1);
   });
 
+  it('counts received events with invalid Join metrics on both sides of a real gap', async () => {
+    vi.stubGlobal('EventSource', FakeEventSource);
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(job('running'))));
+    const onEvent = vi.fn();
+    const { result } = renderHook(() => useJobEvents('job-1', vi.fn(), onEvent, vi.fn()));
+    const source = at(FakeEventSource.instances);
+    const { progress } = joinFixture();
+    const emit = (data: unknown) => source.emit('progress', JSON.stringify(data));
+    const first = { ...progress, sequence: 10, stream_joins: 'invalid' };
+    const afterGap = { ...progress, sequence: 13, stream_asof_joins: [{}] };
+    const valid = { ...progress, sequence: 14 };
+    await act(async () => {
+      emit(first);
+      emit(afterGap);
+      emit(afterGap);
+      emit({ ...first, sequence: 90, timestamp: 'invalid' });
+      emit(valid);
+    });
+    expect(result.current?.firstSequence).toBe(10);
+    expect(result.current?.events.map((event) => event.sequence)).toEqual([10, 13, 14]);
+    expect(result.current?.events.flatMap(({ gap }) => gap ?? [])).toEqual([{ from: 11, to: 12 }]);
+    expect(onEvent).toHaveBeenCalledExactlyOnceWith(valid);
+    expect(result.current?.joins.get('Join:join')?.previous).toBeUndefined();
+    expect(result.current?.joins.get('ASOF:asof')?.previous).toBeUndefined();
+  });
+
   it('rejects a job ID that cannot match the backend event route', () => {
     vi.stubGlobal('EventSource', FakeEventSource);
     const onError = vi.fn();
@@ -250,6 +276,10 @@ describe('useJobEvents', () => {
     });
     view.rerender(panel());
     expect(temporal.getByText('-18446744073709551615')).toBeVisible();
+    const timeline = within(screen.getByRole('region', { name: '事件时间线' }));
+    expect(timeline.getAllByText(/未观察到序号/).map((item) => item.textContent)).toEqual(['未观察到序号 3–4']);
+    expect(temporal.queryByText(/两次采样间存在事件断档/)).toBeNull();
+    expect(regular.getByText(/两次采样间存在事件断档/)).toBeVisible();
     expect(temporal.queryByText(first.timestamp)).toBeNull();
     expect(temporal.getByText(second.timestamp)).toBeVisible();
     expect(regular.getByText('+18446744073709551615')).toBeVisible();

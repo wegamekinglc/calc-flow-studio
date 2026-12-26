@@ -26,6 +26,19 @@ function emptyHistory(jobId: string): JobHistory {
   return { jobId, events: [], polling: false, joins: new Map() };
 }
 
+function readEvent(raw: MessageEvent) {
+  const data: unknown = JSON.parse(raw.data);
+  try {
+    return { event: decodeJobEvent(data, raw.type), complete: true };
+  } catch (error) {
+    if (!(error instanceof ApiContractError) || !data || typeof data !== 'object' ||
+        !('stream_joins' in data || 'stream_asof_joins' in data)) throw error;
+    // A bad Join sample still counts as observed if the rest of the event is valid.
+    const summary = { ...data, stream_joins: null, stream_asof_joins: null };
+    return { event: decodeJobEvent(summary, raw.type), complete: false };
+  }
+}
+
 function append(history: JobHistory, event: JobEvent): JobHistory {
   const { sequence, timestamp, type, epoch } = event;
   const previous = history.events.at(-1)?.sequence;
@@ -142,14 +155,14 @@ export function useJobEvents(
       if (!isLive() || closed) return;
       if (raw instanceof MessageEvent) {
         try {
-          const event = decodeJobEvent(JSON.parse(raw.data), raw.type);
+          const { event, complete } = readEvent(raw);
           if (event.sequence > lastSequence) {
             lastSequence = event.sequence;
             setHistory((current) => append(current ?? emptyHistory(jobId), event));
-            received(event);
+            if (complete) received(event);
           }
         } catch {
-          // The status refresh still recovers from a malformed optional summary.
+          // Refresh authoritative status even when the event itself is malformed.
         }
       }
       terminalSeen ||= raw.type === 'terminal';
