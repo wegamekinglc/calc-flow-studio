@@ -53,17 +53,20 @@ function Side({ side, before, after }: { side: 'left' | 'right'; before?: JoinSa
   );
 }
 
-export function JoinProgress({ history }: { history: JoinHistory }) {
+export function JoinProgress({ history, stale }: { history: JoinHistory; stale: boolean }) {
   return (
     <section className="run-metrics join-progress" aria-label="关联进度">
       <h3>关联进度</h3>
-      {history.stale && <p className="samples-stale">样本已过期。状态轮询无法更新关联指标。</p>}
+      {stale && <p className="samples-stale">样本已过期。状态轮询无法更新关联指标。</p>}
       <p>对比各节点最近两次采样。运行结果请以任务状态为准。</p>
-      {[...history.pairs].map(([key, { current, previous }]) => {
+      {[...history].map(([key, { current, previous }]) => {
         const label = `${current.kind} · ${current.metric.node_id}`;
         return (
           <article className="metric-card" key={key} aria-label={label}>
             <strong>{label}</strong>
+            {previous && previous.lastGap !== current.lastGap && (
+              <p className="samples-stale">两次采样间存在事件断档，变化仅反映这两个时点的差额。</p>
+            )}
             <p>
               {previous && <>上次 <time dateTime={previous.timestamp}>{previous.timestamp}</time> · </>}
               最新 <time dateTime={current.timestamp}>{current.timestamp}</time>

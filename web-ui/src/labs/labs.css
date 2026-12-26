@@ -404,6 +404,8 @@ button.danger-button{background:#2a1e24;border-color:#56313c;padding:9px}
 .plot .amount {font-size:15px;fill:var(--mint)}
 .lab-range {border-top:1px solid var(--line);margin:0;padding-top:15px}
 .lab-range input {flex:1;accent-color:var(--mint)}
+.point-comparison {font:13px/1.6 Consolas,monospace;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.point-comparison strong {font-size:16px;white-space:nowrap}
 .lineage-board {background:radial-gradient(#2a333e 1px,transparent 1px) 0 0/18px 18px,#12161d}
 .lineage-board .lineage-node {position:absolute;width:150px;height:81px;align-items:stretch;gap:3px;flex-direction:column;text-align:left;box-shadow:0 3px 14px #0003}
 .lineage-node small {font:11px/18px Consolas,monospace;display:flex;align-items:center;gap:6px;color:#acbfe3}
@@ -438,6 +440,11 @@ button.danger-button{background:#2a1e24;border-color:#56313c;padding:9px}
 .source-form .lab-fields label{display:flex;align-items:center}
 .source-form .lab-fields input[type=checkbox]{height:auto}
 .source-form .lab-upload{flex-wrap:wrap}
+.source-trial {padding:15px;min-width:0;overflow-wrap:anywhere}
+.source-trial .field {min-width:0}
+.source-trial select {max-width:100%}
+.source-trial .lab-bar {margin:12px 0 0}
+.source-trial .output-stack {margin-top:12px}
 .lab-primary{background:var(--mint);color:#0b2a23;height:35px;padding:0 16px;font-weight:600}
 .lab-primary:hover{background:#85efd1;color:#0b2a23}
 .layout .data-source-dialog{height:auto;max-width:480px}

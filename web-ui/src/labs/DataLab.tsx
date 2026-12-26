@@ -1,5 +1,5 @@
 import { SourceMonitor } from './SourceMonitor';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   ChartNoAxesCombined,
@@ -21,11 +21,11 @@ import type { ProjectDocument } from '../types';
 import { ActionDialog } from '../components/ActionDialog';
 import { icons, Rows, SearchBox, Group, CopyKey, FieldType } from './Common';
 import { SourceEditor } from './SourceEditor';
+import { consumers } from './trialModel';
 import {
   dateLabel,
   display,
   externalInputs,
-  findSource,
   kinds,
   newDraft,
   problem,
@@ -49,26 +49,15 @@ interface Props {
   onCopy: (i: number) => Draft | null;
 }
 
-function consumers(
-  refs: Awaited<ReturnType<typeof api.sourceReferences>>,
-  catalog: Header[],
-  key: string,
-  version: number,
-) {
-  return refs.flatMap((p) =>
-    p.inputs.flatMap((input) => {
-      const match = findSource(catalog, input);
-      return match?.key === key && match.version === version
-        ? [{ id: p.id, name: p.name, port: input.port }]
-        : [];
-    }),
-  );
-}
 export function DataLab(props: Props) {
   const [catalog, setCatalog] = useState<Header[]>([]);
   const [refs, setRefs] = useState<Awaited<ReturnType<typeof api.sourceReferences>>>([]);
   const [selection, setSelection] = useState<Header>();
   const { editing, setEditing } = props;
+  const downstream = useMemo(
+    () => editing ? consumers(refs, catalog, editing.key, editing.parent) : [],
+    [refs, catalog, editing],
+  );
   const [minimized, minimize] = useState(false);
   const [schemaEdit, setSchemaEdit] = useState(false);
   const [search, setSearch] = useState('');
@@ -193,9 +182,8 @@ export function DataLab(props: Props) {
       {editing && (
         <SourceEditor
           key={'editor:' + editing.key + ':' + editing.parent}
-          downstream={consumers(refs, catalog, editing.key, editing.parent).map(
-            (c) => projectName(c.name) + ' · ' + c.port,
-          )}
+          downstream={downstream}
+          catalog={catalog}
           minimized={minimized}
           minimize={() => minimize(true)}
           startSchema={schemaEdit}

@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { api } from '../api/client';
@@ -9,6 +9,68 @@ import type { Table } from './model';
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+});
+
+it('compares overlapping integer points on a paused snapshot and resets across groups and resume', async () => {
+  vi.useFakeTimers();
+  const project = blankProject();
+  const job = {
+    id: 'stream', project_id: project.id, status: 'running' as const,
+    created_at: '2026-01-01T00:00:00Z', started_at: '2026-01-01T00:00:01Z',
+  };
+  vi.spyOn(api, 'resultRuns').mockResolvedValue([{
+    ...job, name: project.name, mode: 'stream', outputs: ['out'], readings: [], input_signature: null,
+  }]);
+  vi.spyOn(api, 'sources').mockResolvedValue([]);
+  vi.spyOn(api, 'resultPlan').mockResolvedValue({ name: project.name, graph: project.graph, inputs: [] });
+  vi.spyOn(api, 'job').mockResolvedValue(job);
+  const outputs = vi.spyOn(api, 'jobOutputs').mockResolvedValue({ outputs: { out: {
+    kind: 'table', metadata: {}, total_rows: 3, truncated: false,
+    schema: [
+      { name: 'time', type: 'timestamp[us]', nullable: false },
+      { name: 'group', type: 'string', nullable: false },
+      { name: 'value', type: 'int64', nullable: false },
+    ],
+    rows: ['9007199254740992', '9007199254740993', 9007199254740992].map((value, i) => ({
+      time: '2026-01-01T09:00:01Z', group: i === 2 ? 'B' : 'A', value,
+    })),
+  } } });
+  await act(async () => {
+    render(<ResultsLab initial={job.id} initialOutput="out" currentProject={project.id}
+      onLocate={vi.fn()} onSource={vi.fn()} />);
+  });
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  click('时序图');
+  const move = (key: string) => fireEvent.keyDown(screen.getByRole('img', { name: '时序图' }), { key });
+  move('ArrowLeft');
+  click('设为起点');
+  move('ArrowRight');
+  click('设为终点');
+  const comparison = () => screen.getByRole('group', { name: '两点差额' });
+  expect(comparison()).toHaveTextContent('9007199254740992');
+  expect(comparison()).toHaveTextContent('9007199254740993');
+  expect(comparison()).toHaveTextContent('差额 +1');
+  click('设为起点');
+  move('ArrowLeft');
+  click('设为终点');
+  expect(comparison()).toHaveTextContent('差额 -1');
+  await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+  expect(outputs).toHaveBeenCalledTimes(1);
+  const group = screen.getByLabelText('组值');
+  fireEvent.change(group, { target: { value: 'B' } });
+  expect(screen.queryByRole('button', { name: '取消固定' })).toBeNull();
+  move('ArrowRight');
+  expect(comparison()).toHaveTextContent('无法比较');
+  expect(screen.getByRole('button', { name: '设为起点' })).toBeDisabled();
+  fireEvent.change(group, { target: { value: 'A' } });
+  move('ArrowRight');
+  click('设为终点');
+  expect(comparison()).not.toHaveTextContent('差额 -1');
+  expect(comparison()).not.toHaveTextContent('9007199254740992');
+  await act(async () => { click('恢复跟随'); });
+  expect(outputs).toHaveBeenCalledTimes(2);
+  move('ArrowLeft');
+  expect(comparison()).not.toHaveTextContent('9007199254740993');
 });
 
 it.each([true, false])('keeps the selected stream output while only another has data (arrives=%s)', async (arrives) => {

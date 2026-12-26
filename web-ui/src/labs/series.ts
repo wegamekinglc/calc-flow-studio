@@ -6,6 +6,19 @@ export interface Point {
   row: Row;
 }
 
+// Plot coordinates may coincide even when two Arrow integers differ.
+export function exactInteger(type: string, raw: unknown): bigint | undefined {
+  const match = /^(u?)int(8|16|32|64)$/i.exec(type);
+  if (!match) return;
+  if (typeof raw === 'number') {
+    if (!Number.isSafeInteger(raw)) return;
+  } else if (typeof raw !== 'string' || !/^[+-]?\d{1,20}$/.test(raw)) return;
+  const size = 1n << BigInt(match[2]!);
+  const min = match[1] ? 0n : -(size / 2n);
+  const value = BigInt(raw);
+  return value >= min && value < min + size ? value : undefined;
+}
+
 export function timestamp(value: unknown) {
   if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\d/.test(value)) return NaN;
   const normalized = value.replace(' ', 'T');

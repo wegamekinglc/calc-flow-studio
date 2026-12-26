@@ -1,4 +1,4 @@
-import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiContractError, ApiError } from '../api/client';
@@ -105,6 +105,89 @@ afterEach(() => {
 });
 
 describe('useJobEvents', () => {
+  it('detects gaps across all events before filtering and retains only the last 100 summaries', async () => {
+    vi.stubGlobal('EventSource', FakeEventSource);
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(JSON.stringify(
+      url.endsWith('/outputs') ? { outputs: {} } : job('running'),
+    ))));
+    const onUpdate = vi.fn();
+    const onEvent = vi.fn();
+    const onError = vi.fn();
+    const { result } = renderHook(() => useJobEvents('job-1', onUpdate, onEvent, onError));
+    const source = at(FakeEventSource.instances);
+    const { progress } = joinFixture();
+    const emit = (sequence: number, type = 'state') => source.emit(type, JSON.stringify({
+      ...(type === 'progress' ? progress : {}),
+      type, sequence, timestamp: progress.timestamp, message: 'private payload',
+      ...(type === 'checkpoint' ? { epoch: 0 } : {}),
+    }));
+    await act(async () => {
+      emit(0);
+      emit(1, 'progress');
+      emit(4, 'checkpoint');
+      emit(4, 'checkpoint');
+      emit(5);
+    });
+    expect(onEvent).toHaveBeenCalledTimes(4);
+    const panel = () => (
+      <ResultsPanel job={job('running')} validation={null} progress={null} history={result.current}
+        busy={false} onCheckpoint={vi.fn()} onShutdown={vi.fn()} onCancel={vi.fn()} />
+    );
+    const view = render(panel());
+    const timeline = within(screen.getByRole('region', { name: '事件时间线' }));
+    expect(timeline.getByText(/从序号 0 开始观察/)).toBeVisible();
+    expect(timeline.getByText('未观察到序号 2–3')).toBeVisible();
+    expect(timeline.getAllByRole('row')).toHaveLength(5);
+    expect(timeline.getByRole('row', { name: /4 .*检查点 0/ })).toBeVisible();
+    fireEvent.change(timeline.getByLabelText('事件类型'), { target: { value: 'state' } });
+    expect(timeline.getAllByRole('row')).toHaveLength(3);
+    expect(timeline.getAllByText(/未观察到序号/)).toHaveLength(1);
+    expect(timeline.getByText('未观察到序号 2–3')).toBeVisible();
+    expect(JSON.stringify(result.current?.events)).not.toMatch(/private payload|stream_joins|throughput_rows/);
+    await act(async () => {
+      for (let i = 6; i <= 105; i++) emit(i);
+      emit(106, 'progress');
+    });
+    view.rerender(panel());
+    expect(result.current?.events).toHaveLength(100);
+    expect(result.current?.events[0]?.sequence).toBe(7);
+    expect(timeline.getByText(/从序号 0 开始观察/)).toBeVisible();
+    expect(timeline.queryByText(/未观察到序号/)).toBeNull();
+    const join = within(screen.getByRole('article', { name: 'Join · join' }));
+    expect(join.getByText(/两次采样间存在事件断档/)).toBeVisible();
+    await act(async () => { emit(107, 'progress'); });
+    view.rerender(panel());
+    expect(join.queryByText(/两次采样间存在事件断档/)).toBeNull();
+    expect(within(screen.getByRole('article', { name: 'ASOF · asof' })).queryByText(/事件断档/)).toBeNull();
+    expect(FakeEventSource.instances).toHaveLength(1);
+  });
+
+  it('counts received events with invalid Join metrics on both sides of a real gap', async () => {
+    vi.stubGlobal('EventSource', FakeEventSource);
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(job('running'))));
+    const onEvent = vi.fn();
+    const { result } = renderHook(() => useJobEvents('job-1', vi.fn(), onEvent, vi.fn()));
+    const source = at(FakeEventSource.instances);
+    const { progress } = joinFixture();
+    const emit = (data: unknown) => source.emit('progress', JSON.stringify(data));
+    const first = { ...progress, sequence: 10, stream_joins: 'invalid' };
+    const afterGap = { ...progress, sequence: 13, stream_asof_joins: [{}] };
+    const valid = { ...progress, sequence: 14 };
+    await act(async () => {
+      emit(first);
+      emit(afterGap);
+      emit(afterGap);
+      emit({ ...first, sequence: 90, timestamp: 'invalid' });
+      emit(valid);
+    });
+    expect(result.current?.firstSequence).toBe(10);
+    expect(result.current?.events.map((event) => event.sequence)).toEqual([10, 13, 14]);
+    expect(result.current?.events.flatMap(({ gap }) => gap ?? [])).toEqual([{ from: 11, to: 12 }]);
+    expect(onEvent).toHaveBeenCalledExactlyOnceWith(valid);
+    expect(result.current?.joins.get('Join:join')?.previous).toBeUndefined();
+    expect(result.current?.joins.get('ASOF:asof')?.previous).toBeUndefined();
+  });
+
   it('rejects a job ID that cannot match the backend event route', () => {
     vi.stubGlobal('EventSource', FakeEventSource);
     const onError = vi.fn();
@@ -158,7 +241,7 @@ describe('useJobEvents', () => {
     const first = { ...progress, stream_asof_joins: [{ ...asof, node_id: join.node_id }] };
     await act(async () => { emit(first); });
     const panel = () => (
-      <ResultsPanel job={job('running')} validation={null} progress={null} joins={result.current}
+      <ResultsPanel job={job('running')} validation={null} progress={null} history={result.current}
         busy={false} onCheckpoint={vi.fn()} onShutdown={vi.fn()} onCancel={vi.fn()} />
     );
     const view = render(panel());
@@ -185,6 +268,7 @@ describe('useJobEvents', () => {
     expect(regular.getByText('超出安全整数范围')).toBeVisible();
     expect(regular.queryByText('+9007199254740992')).toBeNull();
     expect(temporal.getByText('+18446744073709551615')).toBeVisible();
+    expect(temporal.getByText(/两次采样间存在事件断档/)).toBeVisible();
     await act(async () => {
       emit({ ...first, sequence: 8, timestamp: '2026-01-01T00:00:08Z', stream_joins: [] });
       source.readyState = FakeEventSource.CLOSED;
@@ -192,6 +276,10 @@ describe('useJobEvents', () => {
     });
     view.rerender(panel());
     expect(temporal.getByText('-18446744073709551615')).toBeVisible();
+    const timeline = within(screen.getByRole('region', { name: '事件时间线' }));
+    expect(timeline.getAllByText(/未观察到序号/).map((item) => item.textContent)).toEqual(['未观察到序号 3–4']);
+    expect(temporal.queryByText(/两次采样间存在事件断档/)).toBeNull();
+    expect(regular.getByText(/两次采样间存在事件断档/)).toBeVisible();
     expect(temporal.queryByText(first.timestamp)).toBeNull();
     expect(temporal.getByText(second.timestamp)).toBeVisible();
     expect(regular.getByText('+18446744073709551615')).toBeVisible();

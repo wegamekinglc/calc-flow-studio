@@ -60,14 +60,11 @@ export { externalInputs };
 
 const file = { name: 'file', provider: 'calc-flow-connectors', version: '2.0.0' };
 
-export function bindSource(project: ProjectDocument, source: Source, input: string): ProjectDocument {
-  const { definition: d, version, sample } = source;
-  if ((project.runtime.mode === 'stream') !== (d.kind === 'stream')) {
-    throw new Error('该版本与指标运行模式不兼容');
-  }
-  const schema = d.fields.map(({ name, data_type, nullable }) => ({ name, data_type, nullable }));
-  const endpoint = externalInputs(project.graph).find((i) => i.binding === input);
-  if (!endpoint) throw new Error('此输入端口已不存在');
+export function withSourceFields(project: ProjectDocument, input: string, fields: Field[]) {
+  const schema = fields.map(({ name, data_type, nullable }) => ({ name, data_type, nullable }));
+  const endpoints = externalInputs(project.graph).filter((i) => i.binding === input);
+  const [endpoint] = endpoints;
+  if (!endpoint || endpoints.length !== 1) throw new Error('输入端口已不存在或不唯一');
   const graph = {
     ...project.graph,
     nodes: project.graph.nodes.map((node) =>
@@ -87,6 +84,15 @@ export function bindSource(project: ProjectDocument, source: Source, input: stri
           },
     ),
   };
+  return { graph, schema };
+}
+
+export function bindSource(project: ProjectDocument, source: Source, input: string): ProjectDocument {
+  const { definition: d, version, sample } = source;
+  if ((project.runtime.mode === 'stream') !== (d.kind === 'stream')) {
+    throw new Error('该版本与指标运行模式不兼容');
+  }
+  const { graph, schema } = withSourceFields(project, input, d.fields);
   if (d.kind !== 'stream') {
     const others = project.data_sources.filter((s) => s.input !== input);
     const prefix = `${d.key}__v${version}_`;

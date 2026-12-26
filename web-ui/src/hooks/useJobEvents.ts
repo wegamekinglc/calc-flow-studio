@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import type { Dispatch } from 'react';
 
 import { api, ApiContractError, ApiError, pathId } from '../api/client';
@@ -9,21 +9,72 @@ import type { JobEvent, JobResponse } from '../types';
 
 const eventTypes = ['state', 'progress', 'checkpoint', 'terminal'];
 
+type Summary = Pick<JobEvent, 'sequence' | 'timestamp' | 'type' | 'epoch'> & {
+  gap?: { from: number; to: number };
+};
+
+export interface JobHistory {
+  jobId: string;
+  firstSequence?: number;
+  events: readonly Summary[];
+  polling: boolean;
+  joins: JoinHistory;
+  lastGap?: number;
+}
+
+function emptyHistory(jobId: string): JobHistory {
+  return { jobId, events: [], polling: false, joins: new Map() };
+}
+
+function readEvent(raw: MessageEvent) {
+  const data: unknown = JSON.parse(raw.data);
+  try {
+    return { event: decodeJobEvent(data, raw.type), complete: true };
+  } catch (error) {
+    if (!(error instanceof ApiContractError) || !data || typeof data !== 'object' ||
+        !('stream_joins' in data || 'stream_asof_joins' in data)) throw error;
+    // A bad Join sample still counts as observed if the rest of the event is valid.
+    const summary = { ...data, stream_joins: null, stream_asof_joins: null };
+    return { event: decodeJobEvent(summary, raw.type), complete: false };
+  }
+}
+
+function append(history: JobHistory, event: JobEvent): JobHistory {
+  const { sequence, timestamp, type, epoch } = event;
+  const previous = history.events.at(-1)?.sequence;
+  const gap = previous !== undefined && sequence > previous + 1
+    ? { from: previous + 1, to: sequence - 1 } : undefined;
+  // A Join can go unsampled for longer than the visible event window.
+  const lastGap = gap ? sequence : history.lastGap;
+  return {
+    jobId: history.jobId,
+    firstSequence: history.firstSequence ?? sequence,
+    events: [...history.events.slice(-99), { sequence, timestamp, type, epoch, gap }],
+    polling: false,
+    lastGap,
+    joins: addJoinSamples(history.joins, event, lastGap),
+  };
+}
+
 export function useJobEvents(
   jobId: string | null,
   onUpdate: Dispatch<JobResponse>,
   onEvent: Dispatch<JobEvent>,
   onError: Dispatch<Error>,
   active = true,
-): JoinHistory | null {
-  const [joins, setJoins] = useState<JoinHistory | null>(null);
+): JobHistory | null {
+  const [history, setHistory] = useState<JobHistory | null>(null);
   // A terminal job keeps its history. Leaving the job discards it, even if reopened later.
-  if (joins && joins.jobId !== jobId) setJoins(null);
+  if (history && history.jobId !== jobId) setHistory(null);
+  const lastObserved = useEffectEvent(() => history?.events.at(-1)?.sequence ?? -1);
+  const update = useEffectEvent(onUpdate);
+  const received = useEffectEvent(onEvent);
+  const fail = useEffectEvent(onError);
 
   useEffect(() => {
     if (!jobId || !active) return;
 
-    let lastSequence = -1;
+    let lastSequence = lastObserved();
 
     const controller = new AbortController();
     const isLive = (): boolean => !controller.signal.aborted;
@@ -37,7 +88,7 @@ export function useJobEvents(
     try {
       encodedJobId = pathId(jobId);
     } catch (error) {
-      if (error instanceof ApiContractError) onError(error);
+      if (error instanceof ApiContractError) fail(error);
       return;
     }
     const source = new EventSource(`/api/v3/jobs/${encodedJobId}/events`);
@@ -66,7 +117,7 @@ export function useJobEvents(
         const terminal = isTerminalJobStatus(current.status);
         // Keep receiving progress until the terminal SSE event arrives.
         if (!terminal || terminalSeen || closed) {
-          onUpdate(current);
+          update(current);
           if (terminal) stop();
         }
       } catch (error) {
@@ -76,7 +127,7 @@ export function useJobEvents(
           || (error instanceof ApiError && error.status === 404)
         ) {
           stop();
-          onError(error);
+          fail(error);
         }
         // A later event or polling attempt can recover a transient request failure.
       } finally {
@@ -104,16 +155,14 @@ export function useJobEvents(
       if (!isLive() || closed) return;
       if (raw instanceof MessageEvent) {
         try {
-          const event = decodeJobEvent(JSON.parse(raw.data), raw.type);
+          const { event, complete } = readEvent(raw);
           if (event.sequence > lastSequence) {
             lastSequence = event.sequence;
-            if (event.type === 'progress' && (event.stream_joins?.length || event.stream_asof_joins?.length)) {
-              setJoins((current) => addJoinSamples(current, jobId, event));
-            }
-            onEvent(event);
+            setHistory((current) => append(current ?? emptyHistory(jobId), event));
+            if (complete) received(event);
           }
         } catch {
-          // The status refresh still recovers from a malformed optional summary.
+          // Refresh authoritative status even when the event itself is malformed.
         }
       }
       terminalSeen ||= raw.type === 'terminal';
@@ -128,7 +177,7 @@ export function useJobEvents(
       if (source.readyState !== EventSource.CLOSED && consecutiveErrors < 2) return;
       closeSource();
       if (!terminalSeen) {
-        setJoins((current) => current?.jobId === jobId ? { ...current, stale: true } : current);
+        setHistory((current) => ({ ...(current ?? emptyHistory(jobId)), polling: true }));
       }
       queueRefresh();
     };
@@ -142,6 +191,6 @@ export function useJobEvents(
       source.removeEventListener('open', handleOpen);
       source.removeEventListener('error', handleError);
     };
-  }, [active, jobId, onError, onEvent, onUpdate]);
-  return joins;
+  }, [active, jobId]);
+  return history;
 }

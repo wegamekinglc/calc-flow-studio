@@ -1,7 +1,8 @@
 import {statusName} from '../labs/labels';
 import type { JobEvent, JobResponse, ValidationReport } from '../types';
 import { isJobActive } from '../jobStatusModel';
-import type { JoinHistory } from '../hooks/joinProgress';
+import type { JobHistory } from '../hooks/useJobEvents';
+import { EventTimeline } from './EventTimeline';
 import { JoinProgress } from './JoinProgress';
 import { StreamResults } from './StreamResults';
 
@@ -9,7 +10,7 @@ interface ResultsPanelProps {
   validation: ValidationReport | null;
   job: JobResponse | null;
   progress: JobEvent | null;
-  joins?: JoinHistory | null;
+  history?: JobHistory | null;
   busy: boolean;
   cancelling?: boolean;
   onCheckpoint: () => void;
@@ -24,7 +25,7 @@ export function ResultsPanel({
   validation,
   job,
   progress,
-  joins,
+  history,
   busy,
   cancelling = false,
   onCheckpoint,
@@ -135,7 +136,12 @@ export function ResultsPanel({
           </article>
         </section>
       )}
-      {joins && joins.jobId === job?.id && <JoinProgress history={joins} />}
+      {history && history.jobId === job?.id && (
+        <>
+          <EventTimeline key={history.jobId} history={history} active={active} />
+          {history.joins.size > 0 && <JoinProgress history={history.joins} stale={history.polling} />}
+        </>
+      )}
       {job && <StreamResults key={job.id} jobId={job.id} active={active} />}
     </section>
   );

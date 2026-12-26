@@ -430,17 +430,43 @@ test.describe('stream Join studio workflow', () => {
     };
     const completed = { ...job, status: 'completed', finished_at: '2026-01-01T00:00:07Z' };
     let finish = false;
+    await page.addInitScript(() => {
+      // Chromium adds Last-Event-ID after route interception. Observe the IDs
+      // delivered by each native EventSource through reconnect and close.
+      window.EventSource = class extends EventSource {
+        private readonly ids: string[] = [];
+        constructor(url: string | URL, options?: EventSourceInit) {
+          super(url, options);
+          for (const type of ['progress', 'terminal']) {
+            this.addEventListener(type, (event) => {
+              if (event instanceof MessageEvent) this.ids.push(event.lastEventId);
+            });
+          }
+        }
+        close() {
+          sessionStorage.setItem('closed:' + new URL(this.url).pathname, this.ids.join(','));
+          super.close();
+        }
+      };
+    });
     await page.route('**/api/v3/jobs', (route) =>
       route.fulfill({
-        json: route.request().method() === 'GET' ? [] : finish ? { ...completed, id: 'second' } : job,
+        json: route.request().method() === 'GET' ? [] : finish ? { ...job, id: 'second' } : job,
       }),
     );
     await page.route('**/api/v3/jobs/*/outputs', (route) => route.fulfill({ json: { outputs: {} } }));
     await page.route('**/api/v3/jobs/first', (route) => route.fulfill({ json: finish ? completed : job }));
+    await page.route('**/api/v3/jobs/second', (route) => route.fulfill({ json: { ...completed, id: 'second' } }));
+    await page.route('**/api/v3/jobs/second/events', (route) => route.fulfill({
+      contentType: 'text/event-stream',
+      body: 'id: 60\nevent: terminal\ndata: ' + JSON.stringify({
+        type: 'terminal', sequence: 60, timestamp: completed.finished_at, message: 'done',
+      }) + '\n\n',
+    }));
     let streams = 0;
     await page.route('**/api/v3/jobs/first/events', (route) => {
-      // The browser reconnects after EOF. HTTP 204 closes the EventSource permanently.
-      if (++streams > 1) return route.fulfill({ status: 204 });
+      // After EOF the cursor is older than the retained window. A later HTTP 204 ends SSE.
+      if (++streams > 2) return route.fulfill({ status: 204 });
       const side = {
         retained_rows: 1,
         retained_bytes: 0,
@@ -454,7 +480,8 @@ test.describe('stream Join studio workflow', () => {
         idle: false,
         ended: false,
       };
-      const events = [2, 3].map((sequence) => ({
+      const sequence = streams === 1 ? 2 : 7;
+      const event = {
         type: 'progress',
         sequence,
         timestamp: `2026-01-01T00:00:0${sequence}Z`,
@@ -462,19 +489,17 @@ test.describe('stream Join studio workflow', () => {
         stream_joins: [
           {
             node_id: 'match',
-            left: { ...side, retained_rows: sequence },
+            left: { ...side, retained_rows: streams + 1 },
             right: side,
             emitted_match_rows: 1,
             state_limit_failures: 0,
             match_limit_failures: 0,
           },
         ],
-      }));
+      };
       return route.fulfill({
         contentType: 'text/event-stream',
-        body:
-          'retry: 50\n\n' +
-          events.map((event) => `event: progress\ndata: ${JSON.stringify(event)}\n\n`).join(''),
+        body: `retry: 50\n\nid: ${sequence}\nevent: progress\ndata: ${JSON.stringify(event)}\n\n`,
       });
     });
     await page.goto('/');
@@ -488,14 +513,29 @@ test.describe('stream Join studio workflow', () => {
     await expect(comparison.getByText(/样本已过期/)).toBeVisible();
     await expect(comparison.getByText('+1', { exact: true })).toBeVisible();
     await expect(comparison.getByText('9007199254740993')).toHaveCount(4);
+    await expect(comparison).toContainText('两次采样间存在事件断档');
+    const timeline = page.getByRole('region', { name: '事件时间线' });
+    await expect(timeline).toContainText('从序号 2 开始观察');
+    await expect(timeline.getByText(/未观察到序号/)).toHaveText('未观察到序号 3–6');
+    await expect(timeline).toContainText('状态轮询');
+    expect(streams).toBe(3);
+    expect(await page.evaluate(() => sessionStorage.getItem('closed:/api/v3/jobs/first/events'))).toBe('2,7');
     finish = true;
     await expect(start).toBeEnabled();
     await expect(comparison.getByText('+1', { exact: true })).toBeVisible();
+    await expect(timeline).toContainText('曾切换为状态轮询');
+    await expect(timeline.getByText(/未观察到序号/)).toHaveText('未观察到序号 3–6');
     await start.click();
     await expect(page.locator('.open-output:enabled').first()).toBeVisible();
     await monitor(page);
     await expect(page.getByRole('region', { name: '流处理任务指标' })).toContainText('second');
     await expect(comparison).toHaveCount(0);
+    await expect(timeline).toContainText('从序号 60 开始观察');
+    await expect(timeline.getByRole('cell', { name: '终态' })).toBeVisible();
+    await expect(timeline).not.toContainText('未观察到序号');
+    await expect(timeline).not.toContainText('状态轮询');
+    await expect(start).toBeEnabled();
+    expect(await page.evaluate(() => sessionStorage.getItem('closed:/api/v3/jobs/second/events'))).toBe('60');
   });
 
   test('surfaces the typed join failure reason on the worker path', async ({ page, request }) => {

@@ -216,6 +216,8 @@ export const api = {
     null,
     { signal },
   ),
+  projectText: (id: string, signal: AbortSignal) =>
+    response(`${API_PREFIX}/projects/${pathId(id)}`, { signal }).then((result) => result.text()),
   saveProject: (project: ProjectDocument) =>
     request<ProjectDocument>(`${API_PREFIX}/projects/${pathId(project.id)}`, null, {
       method: 'PUT',
