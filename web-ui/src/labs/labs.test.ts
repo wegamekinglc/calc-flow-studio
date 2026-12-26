@@ -11,7 +11,7 @@ import {
   type Source,
   type Table,
 } from './model';
-import { series, timestamp } from './series';
+import { exactInteger, series, timestamp } from './series';
 
 const fields = [{ ...blankField(), name: 'value', data_type: 'int64' }];
 const version = {
@@ -79,6 +79,23 @@ describe('catalog bindings', () => {
 });
 
 describe('time series', () => {
+  it('accepts only exact values in the declared integer range', () => {
+    expect(exactInteger('int64', '-9223372036854775808')).toBe(-(2n ** 63n));
+    expect(exactInteger('int64', '9223372036854775807')).toBe(2n ** 63n - 1n);
+    expect(exactInteger('uint64', '18446744073709551615')).toBe(2n ** 64n - 1n);
+    expect(exactInteger('uint8', 0)).toBe(0n);
+    expect(exactInteger('int8', -128)).toBe(-128n);
+    expect(exactInteger('int8', 128)).toBeUndefined();
+    expect(exactInteger('uint16', 65536)).toBeUndefined();
+    expect(exactInteger('uint32', -1)).toBeUndefined();
+    expect(exactInteger('uint64', '18446744073709551616')).toBeUndefined();
+    expect(exactInteger('float64', 42)).toBeUndefined();
+    for (const value of [null, '', ' ', '1.0', '1e3', '0xff', '9223372036854775808',
+      '-9223372036854775809', 9007199254740992, 1.5]) {
+      expect(exactInteger('int64', value)).toBeUndefined();
+    }
+  });
+
   it('orders points in UTC, filters groups, keeps zero and excludes missing values', () => {
     const rows = [
       { time: '2026-06-01T08:00:04+08:00', value: 0, group: 'A' },

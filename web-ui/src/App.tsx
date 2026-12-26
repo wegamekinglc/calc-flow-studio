@@ -502,7 +502,7 @@ export default function App() {
   }, []);
 
   const activeJob = job !== null && isJobActive(job.status);
-  const joins = useJobEvents(job?.id ?? null, handleJobUpdate, handleJobEvent, handleJobError, activeJob);
+  const jobHistory = useJobEvents(job?.id ?? null, handleJobUpdate, handleJobEvent, handleJobError, activeJob);
 
   const observedPreviewId =
     preview?.status === 'pending' || preview?.status === 'running' ? preview.id : null;
@@ -1569,7 +1569,7 @@ export default function App() {
                       validation={validation}
                       job={job}
                       progress={progress}
-                      joins={joins}
+                      history={jobHistory}
                       busy={busy}
                       cancelling={cancellingJob}
                       onCheckpoint={() => void checkpointJob()}

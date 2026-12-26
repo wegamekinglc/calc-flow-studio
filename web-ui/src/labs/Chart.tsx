@@ -3,10 +3,11 @@ import { useElementWidth } from '../components/panelLayout';
 import { readableField } from './labels';
 import { Maximize, Minimize, ArrowRight, GitBranch } from 'lucide-react';
 import { api } from '../api/client';
-import { columns, series, timeLabel, type Point } from './series';
+import { columns, exactInteger, series, timeLabel, type Point } from './series';
 import { dateLabel, display, problem, type ResultRun, type Row, type Table } from './model';
 
 const number = (n: number) => n.toLocaleString('en-US', { maximumSignificantDigits: 7 });
+const signed = new Intl.NumberFormat('en-US', { signDisplay: 'exceptZero' });
 const left = 96,
   top = 24,
   bottom = 298;
@@ -170,6 +171,49 @@ function Plot({
   );
 }
 
+function PointComparison({ point, field, timed, table }: {
+  point: Point;
+  field: Table['schema'][number];
+  timed: boolean;
+  table: Table;
+}) {
+  const [start, setStart] = useState<Point>();
+  const [end, setEnd] = useState<Point>();
+  const integer = (p: Point) => exactInteger(field.type, p.row[field.name]);
+  const valid = integer(point) !== undefined;
+  const describe = (p: Point) =>
+    (timed ? timeLabel(p.t) + ' UTC · ' : '') +
+    '第 ' + (table.rows.indexOf(p.row) + 1) + ' 行 · ' + display(p.row[field.name]);
+  const first = start && integer(start);
+  const last = end && integer(end);
+  const delta = first !== undefined && last !== undefined ? last - first : undefined;
+  return (
+    <div className="lab-bar point-comparison" role="group" aria-label="两点差额">
+      <button className="btn" disabled={!valid} onClick={() => setStart(point)}>设为起点</button>
+      <button className="btn" disabled={!valid} onClick={() => setEnd(point)}>设为终点</button>
+      {valid && delta !== undefined && (
+        <strong className="mint" role="status">
+          差额 {signed.format(delta)}
+          {field.name.endsWith('_cents') && ' 分'}
+        </strong>
+      )}
+      <div aria-live="polite">
+        {valid && point.row !== start?.row && point.row !== end?.row && (
+          <div className="muted">当前 {describe(point)}</div>
+        )}
+        {start && <div>起点 {describe(start)}</div>}
+        {end && <div>终点 {describe(end)}</div>}
+        {!valid && <span className="lab-note">当前点无法比较，需选取可精确读取的整数。</span>}
+      </div>
+      {(start ?? end) && (
+        <button className="lab-link" onClick={() => { setStart(undefined); setEnd(undefined); }}>
+          清空选点
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function Chart({
   table,
   output,
@@ -189,7 +233,7 @@ export function Chart({
   value: string;
   onView: (v: 'lineage' | 'table') => void;
   onValue: (v: string) => void;
-  onPin: (row: Row) => void;
+  onPin: (row?: Row) => void;
 }) {
   const { times, values, groups } = columns(table);
   const [large, enlarge] = useState(false);
@@ -237,6 +281,7 @@ export function Chart({
       )
     : [];
   const pinned = visible.find((p) => p.row === selected);
+  const field = values.find((c) => c.name === value && /^u?int/i.test(c.type));
   const recent = pinned ? [pinned] : visible.slice(-5).reverse();
   const batches = history.filter(
     (h) =>
@@ -280,6 +325,7 @@ export function Chart({
                 onChange={(e) => {
                   setGroup(e.target.value);
                   setFilter('');
+                  onPin();
                 }}
               >
                 <option value="">不分组</option>
@@ -294,7 +340,10 @@ export function Chart({
           {group && (
             <label className="row">
               组值
-              <select value={groupValue} onChange={(e) => setFilter(e.target.value)}>
+              <select value={groupValue} onChange={(e) => {
+                setFilter(e.target.value);
+                onPin();
+              }}>
                 {options.map((o) => (
                   <option key={o}>{o}</option>
                 ))}
@@ -348,6 +397,21 @@ export function Chart({
           timed={!!axis}
           onPin={onPin}
         />
+        {pinned && field ? (
+          <PointComparison
+            key={JSON.stringify([run.id, output, axis, group, pinned.row[group], value, field.type])}
+            point={pinned}
+            field={field}
+            timed={!!axis}
+            table={table}
+          />
+        ) : (
+          <p className="muted sm">
+            {field
+              ? (selected || !visible.length ? '当前记录无法比较。' : '') + '点击图表或按左右方向键选点，核对两点差额。'
+              : '当前列无法比较，请选择整数列核对两点差额。'}
+          </p>
+        )}
         {!streaming && (
           <div className="lab-bar lab-range">
             <small>起点 {from}%</small>

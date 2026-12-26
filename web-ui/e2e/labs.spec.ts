@@ -1,6 +1,6 @@
 import { manage, projectId, monitor } from './workspace';
 import { expect, test, type Page } from '@playwright/test';
-import { deleteWithLaunchToken } from './session';
+import { deleteWithLaunchToken, postWithLaunchToken } from './session';
 
 const apiUrl = process.env.STUDIO_E2E_API_URL ?? 'http://127.0.0.1:8765/api/v3';
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
@@ -106,6 +106,15 @@ for (const mode of ['batch', 'stream']) {
     await button(page, '时序图').click();
     await expect(page.getByLabel('时间轴')).toHaveValue('valuation_time');
     await expect(page.locator('svg[aria-label="时序图"]')).toBeVisible();
+    const chart = page.getByRole('img', { name: '时序图' });
+    for (let i = 0; i < 3; i++) await chart.press('ArrowLeft');
+    await button(page, '设为起点').click();
+    for (let i = 0; i < 3; i++) await chart.press('ArrowRight');
+    await button(page, '设为终点').click();
+    const comparison = page.getByRole('group', { name: '两点差额' });
+    await expect(comparison).toContainText(/起点 .*09:00:01 UTC.*25000/);
+    await expect(comparison).toContainText(/终点 .*09:00:04 UTC.*33000/);
+    await expect(comparison).toContainText('差额 +8,000 分');
     await shot(page, 'market-' + mode);
     if (mode === 'stream' && (await button(page, '批处理').isEnabled())) {
       await button(page, '批处理').click();
@@ -235,6 +244,117 @@ test('runs the built-in minute quotes without setup and traces the result back t
     await expect(page.locator('.lab-scroll tbody tr')).toHaveCount(60);
   } finally {
     await deleteWithLaunchToken(page.request, apiUrl + '/projects/' + id);
+  }
+});
+
+test('trials a price change on a saved indicator without publishing or changing its v1 input', async ({ page }) => {
+  const key = 'quotes_' + Date.now();
+  await page.goto('/');
+  await button(page, '浏览样例数据').click();
+  await button(page, '复制为数据源').click();
+  await page.getByLabel('数据源标识').fill(key);
+  await button(page, '下一步').click();
+  await button(page, '校验并预览').click();
+  await button(page, '发布 v1').click();
+  await button(page, '新建指标').click();
+  await button(page, '确认').click();
+  const editor = page.getByRole('textbox', { name: 'DataFusion SQL', exact: true });
+  const sql = 'SELECT price * volume AS turnover FROM input ORDER BY event_time';
+  await editor.fill(sql);
+  await button(page, '运行批处理').click();
+  const id = await projectId(page);
+  const url = apiUrl + '/projects/' + id;
+  try {
+    await expect(page.locator('.open-output:enabled').first()).toBeVisible();
+    const saved: unknown = await (await page.request.get(url)).json();
+    await editor.fill('SELECT * FROM input');
+    await lab(page, '数据');
+    await page.locator('.tree .item[title="' + key + '"]').click();
+    await button(page, '编辑配置').click();
+    const content = page.getByRole('textbox', { name: '表数据', exact: true });
+    await content.fill((await content.inputValue()).replace('ALPHA,10.00,80', 'ALPHA,11.00,80'));
+    await button(page, '下一步').click();
+    await button(page, '校验并预览').click();
+    const target = page.getByRole('combobox', { name: '试算指标与端口' });
+    await expect(target).toBeVisible();
+    await target.selectOption({ index: 1 });
+    const submitted = page.waitForRequest((req) => req.method() === 'POST' && req.url().endsWith('/previews'));
+    await button(page, '确认试算').click();
+    const trial = (await submitted).postDataJSON() as { project_id: string; project: { id: string } };
+    expect(trial.project.id).toBe(trial.project_id);
+    expect(trial.project_id).not.toBe(id);
+    const preview = page.getByRole('region', { name: '下游试算' });
+    await expect(preview).toContainText('60 行');
+    await expect(preview.locator('tbody tr').first()).toHaveText('880');
+    await shot(page, 'source-trial');
+    expect((await page.request.get(apiUrl + '/projects/' + trial.project_id)).status()).toBe(404);
+    expect(await (await page.request.get(url)).json()).toEqual(saved);
+    expect((await page.request.get(apiUrl + '/labs/sources/' + key + '/2')).status()).toBe(404);
+    await page.getByRole('dialog').getByRole('button', { name: '取消', exact: true }).click();
+    await lab(page, '输出');
+    await expect(page.locator('.tree')).toContainText('试算');
+    await lab(page, '计算');
+    await expect(editor).toHaveText('SELECT * FROM input');
+    await editor.fill(sql);
+    const rerun = page.waitForResponse((res) => res.request().method() === 'POST' && res.url().endsWith('/previews'));
+    await button(page, '运行批处理').click();
+    expect((await rerun).status()).toBe(202);
+    await expect(page.locator('.open-output:enabled').first()).toBeVisible();
+    await lab(page, '输出');
+    await expect(page.locator('.lab-scroll tbody tr').first().getByRole('cell', { name: '800', exact: true })).toBeVisible();
+  } finally {
+    await deleteWithLaunchToken(page.request, url);
+  }
+});
+
+test('trials one port while retaining the inferred double and signature of another input', async ({ page, request }) => {
+  const key = 'prices_' + Date.now();
+  const published = await postWithLaunchToken(request, apiUrl + '/labs/sources', { data: {
+    key, name: key, kind: 'table', format: 'csv', content: 'price\n10', origin: '', parent: 0, delay_ms: 0,
+    fields: [{ name: 'price', data_type: 'int64', nullable: false, role: 'value', description: '' }],
+  } });
+  expect(published.status()).toBe(201);
+  const { sample } = await published.json() as { sample: { ipc: string } };
+  const project = {
+    format_version: 3, id: key + '_metric', name: 'Two inputs', runtime: { mode: 'batch', options: {} },
+    graph: { name: 'two-inputs', nodes: [{ id: 'calc', operator: {
+      kind: 'sql', query: 'SELECT price, x FROM prices CROSS JOIN factors', aliases: ['prices', 'factors'],
+    } }] },
+    data_sources: [
+      { id: key + '__v1_1', input: 'prices', format: 'arrow_ipc', data: sample.ipc },
+      { id: 'other', input: 'factors', format: 'inline_json', data: 'inline-records' },
+    ],
+  };
+  const created = await postWithLaunchToken(request, apiUrl + '/projects/import?format=json', {
+    headers: { 'Content-Type': 'application/json' },
+    data: JSON.stringify(project).replace('"inline-records"', '[{"x":1.0}]'),
+  });
+  expect(created.status(), await created.text()).toBe(201);
+  try {
+    interface Inputs { inputs: { port: string; signature: string }[] }
+    const refs = await (await request.get(apiUrl + '/labs/references')).json() as (Inputs & { id: string })[];
+    const other = refs.find((ref) => ref.id === project.id)?.inputs.find((input) => input.port === 'factors');
+    expect(other?.signature).toBeTruthy();
+    await page.goto('/');
+    await lab(page, '数据');
+    await page.locator('.tree .item[title="' + key + '"]').click();
+    await button(page, '编辑配置').click();
+    await page.getByRole('textbox', { name: '表数据', exact: true }).fill('price\n11');
+    await button(page, '下一步').click();
+    await button(page, '校验并预览').click();
+    await page.getByRole('combobox', { name: '试算指标与端口' }).selectOption({ index: 1 });
+    const submitted = page.waitForResponse((res) => res.request().method() === 'POST' && res.url().endsWith('/previews'));
+    await button(page, '确认试算').click();
+    const response = await submitted;
+    expect(response.status(), await response.text()).toBe(202);
+    const { id } = await response.json() as { id: string };
+    const trial = await (await request.get(apiUrl + '/labs/executions/' + id)).json() as Inputs;
+    expect(trial.inputs.find((input) => input.port === 'factors')).toEqual(other);
+    const preview = page.getByRole('region', { name: '下游试算' });
+    await expect(preview.getByRole('columnheader', { name: /^x/ })).toContainText('double');
+    await expect(preview.getByRole('cell', { name: '11', exact: true })).toBeVisible();
+  } finally {
+    await deleteWithLaunchToken(request, apiUrl + '/projects/' + project.id);
   }
 });
 

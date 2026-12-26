@@ -70,6 +70,23 @@ kept separate from workspace publications, including those with the same key.
    the latest definition. Existing indicators keep their previous inputs.
    **下游指标** lists matching saved project inputs for the selected version.
 
+Before publishing an updated batch source, choose **校验并预览**. Under
+**下游试算**, select a saved indicator and input port, then choose **确认试算**.
+Studio checks the parent version and input binding and substitutes the entire
+validated Arrow table and its schema on that port in a temporary copy. A
+changed or ambiguous binding, or a project containing unsafe numeric values,
+prevents the trial. Studio preserves numeric types in other inline inputs,
+including floats such as `1.0`. If your browser cannot preserve the original
+numbers, Studio disables the trial. The saved project, current calculation
+draft and published source remain unchanged.
+
+Trials use the normal batch preview limits. **取消试算** requests cancellation.
+Leaving the confirmation step or switching targets also requests cancellation
+of an active trial. If the status is unknown, choose **重新查询** to check the
+same preview. If it has expired, choose **确认试算** to start a new trial for
+the selected port. Open **输出** to find submitted trials under separate **试算**
+entries in the session history.
+
 Published versions, including the supplied batch values, live in
 `.studio.sqlite3` in the project's workspace directory (by default
 `.calc-flow-projects/`). Include this file in workspace backups. A project
@@ -102,6 +119,13 @@ input identifiers, so editing the draft leaves earlier results unchanged.
   Stream mode refreshes once per second while active and reads the bounded
   preview of the latest 16 committed file-sink epochs. Pausing follow or
   pinning a point leaves the job running.
+  For an integer column, click a point and choose **设为起点**, then select
+  another point and choose **设为终点**. Use the left and right arrow keys
+  on the chart to step through overlapping points. Studio subtracts the
+  original start value from the end value within one run, output, group and
+  column. **无法比较** indicates that an exact integer cannot be established.
+  Pinning pauses live updates. **恢复跟随** and changing groups clear the
+  comparison.
 * **数据血缘** follows the selected output upstream. Click a node to inspect
   the submitted expression or operator. Highlighted columns are inferred
   for simple projections and expressions. Complex operators show graph-level
@@ -111,6 +135,7 @@ input identifiers, so editing the draft leaves earlier results unchanged.
 
 To try the workflow with the included example, load **策略市值**
 in Batch or Streaming, run it and select `strategy_market_value.output`.
+Compare 09:00:01 with 09:00:04 UTC to see **+8,000 分** (25,000 to 33,000).
 Pin 09:00:04 UTC in the chart and open **追踪血缘**. Studio shows the
 contract amounts when the sibling output for that timestamp sums exactly to
 the selected strategy value.
@@ -297,6 +322,17 @@ to 1,000 rows per output binding, subject to response size limits. In the
 streaming results API, row integers outside JavaScript's safe integer range
 are decimal strings, including in nested values.
 
+### Inspect job events
+
+In **任务监控**, **事件时间线** shows the first observed sequence number
+and the latest 100 event summaries for this job. Each row shows the sequence
+number, timestamp, event type and checkpoint number when available. Studio
+checks continuity before applying the **事件类型** filter. A late connection
+establishes a starting point. A later jump marks the range the browser did
+not observe. It does not establish checkpoint failure or missing output rows.
+Status polling cannot supply event sequences. Switching jobs or reloading
+clears the timeline.
+
 ### Compare Join progress
 
 In **任务监控**, **关联进度** shows the two latest samples for each
@@ -308,7 +344,9 @@ explain a growing queue. Check the job status to determine the outcome.
 
 A first sample or a missing watermark has no comparison. Studio preserves
 decimal watermarks and ASOF counters exactly and skips differences for unsafe
-numeric Join counters. If the event stream falls back to status polling,
+numeric Join counters. When the two samples span an event gap, Studio flags
+the comparison even after the gap scrolls out of the timeline. If the event
+stream falls back to status polling,
 **样本已过期** marks the last available readings. They remain visible at
 completion. Changing jobs or reloading the page clears the in-memory history.
 

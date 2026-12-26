@@ -2,6 +2,9 @@ import { useState } from 'react';
 import { Check, Plus, Trash2, Upload, WandSparkles, ArrowRight } from 'lucide-react';
 import { api } from '../api/client';
 import { icons, Rows, Modal } from './Common';
+import { projectName } from './labels';
+import { SourceTrial } from './SourceTrial';
+import type { Consumer } from './trialModel';
 import {
   blankField,
   changes,
@@ -11,6 +14,7 @@ import {
   roles,
   type Draft,
   type Field,
+  type Header,
   type Sample,
   type Source,
 } from './model';
@@ -18,6 +22,7 @@ import {
 export function SourceEditor({
   initial,
   downstream,
+  catalog,
   startSchema,
   minimized,
   minimize,
@@ -26,7 +31,8 @@ export function SourceEditor({
   onSave,
 }: {
   initial: Draft;
-  downstream: string[];
+  downstream: Consumer[];
+  catalog: Header[];
   startSchema: boolean;
   minimized: boolean;
   minimize: () => void;
@@ -374,7 +380,7 @@ export function SourceEditor({
                 已绑定指标继续使用原版本。
                 {!!downstream.length && (
                   <span className="impact-list">
-                    下游引用（{downstream.length}） · {downstream.join('、')}
+                    下游引用（{downstream.length}） · {downstream.map((c) => projectName(c.name) + ' · ' + c.port).join('、')}
                   </span>
                 )}
               </p>
@@ -383,6 +389,9 @@ export function SourceEditor({
               校验通过{' '}
               {sample.total != null && ' · 共 ' + sample.total + ' 行，预览 ' + sample.rows.length + ' 行'}
             </p>
+            {!!draft.parent && !stream && !minimized && (
+              <SourceTrial draft={draft} sample={sample} downstream={downstream} catalog={catalog} />
+            )}
             {!stream && (
               <Rows
                 rows={sample.rows}
