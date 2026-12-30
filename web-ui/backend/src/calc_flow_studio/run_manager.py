@@ -14,6 +14,7 @@ from contextlib import suppress
 from dataclasses import asdict, dataclass
 from dataclasses import field as dataclass_field
 from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from io import BytesIO
 from itertools import islice
@@ -481,19 +482,24 @@ def _check_encoded_size(encoded_size: int, max_bytes: int) -> None:
 
 
 def _uint64_array(name: str, values: list[object]) -> pa.Array:
-    # Inference via int64 or double cannot preserve the upper half of uint64.
-    # Direct construction, however, would silently truncate fractional floats.
+    # Check before int conversion: Arrow truncates fractions, and a binary
+    # float can already have lost integer digits or the fractional part.
+    normalized = []
+    needs_cast = False
     for row, value in enumerate(values, start=1):
-        if value is None:
-            continue
-        if type(value) not in (int, float):
+        if type(value) in (int, float, Decimal):
+            if not 0 <= value < 2**64 or int(value) != value:
+                raise RunManagerError(
+                    f"input field {name!r} at row {row} cannot be represented as uint64"
+                )
+            value = int(value)
+        elif value is not None:
             # Preserve the existing safe cast for e.g. decimal strings.
-            return pa.array(values).cast(pa.uint64(), safe=True)
-        if not 0 <= value < 2**64 or not value.is_integer():
-            raise RunManagerError(
-                f"input field {name!r} at row {row} cannot be represented as uint64"
-            )
-    return pa.array(values, type=pa.uint64())
+            needs_cast = True
+        normalized.append(value)
+    if needs_cast:
+        return pa.array(normalized).cast(pa.uint64(), safe=True)
+    return pa.array(normalized, type=pa.uint64())
 
 
 def _records_table(
@@ -530,11 +536,14 @@ def _records_table(
     size = 0
     for name, values in columns:
         try:
-            array = (
-                _uint64_array(name, values)
-                if name in uint64_fields
-                else pa.array(values)
-            )
+            if name in uint64_fields:
+                array = _uint64_array(name, values)
+            else:
+                # parse_float applies to the whole document. Other columns
+                # still use the usual JSON double inference.
+                if uint64_fields:
+                    values = [float(v) if isinstance(v, Decimal) else v for v in values]
+                array = pa.array(values)
         except (pa.ArrowException, OverflowError, TypeError, ValueError) as error:
             raise RunManagerError(
                 f"input field {name!r} could not be converted to Arrow: {error}"
@@ -561,6 +570,18 @@ def _arrow_reader(raw: bytes) -> pa.RecordBatchReader | pa.ipc.RecordBatchFileRe
             raise RunManagerError(
                 "Arrow IPC input is neither a stream nor file"
             ) from error
+
+
+def _uint64_json_lines(raw: bytes, fields: set[str]) -> list[dict[str, object]]:
+    rows = []
+    for line in BytesIO(raw):
+        if not line.strip():
+            continue
+        row = json.loads(line, parse_float=Decimal)
+        if not isinstance(row, dict):
+            raise RunManagerError("JSON input must contain record objects")
+        rows.append({key: value for key, value in row.items() if key in fields})
+    return rows
 
 
 def _decode_source(
@@ -610,20 +631,27 @@ def _decode_source(
         encoded_size = len(raw)
         _check_encoded_size(encoded_size, max_bytes)
         try:
-            decoded = json.loads(data)
+            decoded = json.loads(data, parse_float=Decimal if uint64_fields else None)
+        except InvalidOperation as error:
+            raise RunManagerError("JSON number is out of range") from error
         except json.JSONDecodeError:
             try:
-                if uint64_fields:
-                    # JSONL inference otherwise rounds large integers to doubles.
-                    table = records(
-                        [json.loads(line) for line in data.split("\n") if line.strip()]
-                    )
-                else:
-                    table = pa_json.read_json(
-                        pa.BufferReader(raw),
-                        read_options=pa_json.ReadOptions(use_threads=use_threads),
-                    )
-            except (pa.ArrowException, ValueError) as error:
+                # Validate exact tokens before Arrow can round or reject them.
+                exact = (
+                    records(_uint64_json_lines(raw, uint64_fields))
+                    if uint64_fields
+                    else None
+                )
+                # Keep Arrow's JSONL validation, field order and timestamp inference.
+                table = pa_json.read_json(
+                    pa.BufferReader(raw),
+                    read_options=pa_json.ReadOptions(use_threads=use_threads),
+                )
+                if exact is not None:
+                    for index, name in enumerate(table.column_names):
+                        if name in uint64_fields:
+                            table = table.set_column(index, name, exact[name])
+            except (pa.ArrowException, InvalidOperation, ValueError) as error:
                 raise RunManagerError(
                     "JSON input must be an array, object, or newline-delimited records"
                 ) from error

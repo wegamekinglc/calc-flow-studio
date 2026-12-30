@@ -181,3 +181,81 @@ def test_preview_rejects_out_of_range_uint64_with_field_location(tmp_path, numbe
         assert response.status_code == 422, response.text
         detail = response.json()["detail"]
         assert "value" in detail and "row 2" in detail and "uint64" in detail
+
+
+@pytest.mark.parametrize("shape", ["records", "columns", "jsonl"])
+@pytest.mark.parametrize(
+    ("token", "expected"),
+    [
+        ("9007199254740993e0", "9007199254740993"),
+        ("18446744073709551615.0", "18446744073709551615"),
+        ("9007199254740992.5", None),
+        ("1e-400", None),
+        ("1e400", None),
+    ],
+)
+def test_preview_validates_exact_uint64_tokens(tmp_path, shape, token, expected):
+    maximum = "18446744073709551615"
+    if shape == "columns":
+        content = f'{{"value":[{maximum},{token}]}}'
+    else:
+        rows = [f'{{"value":{number}}}' for number in (maximum, token)]
+        content = "\n".join(rows) if shape == "jsonl" else "[" + ",".join(rows) + "]"
+    project = _uint64_project(content)
+    app = create_app(
+        project_directory=tmp_path, run_manager=RunManager(use_processes=False)
+    )
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/v3/previews", json={"project_id": project["id"], "project": project}
+        )
+        if expected is None:
+            assert response.status_code == 422, response.text
+            detail = response.json()["detail"]
+            assert "value" in detail and "row 2" in detail and "uint64" in detail
+        else:
+            assert response.status_code == 202, response.text
+            preview = _completed_preview(client, response.json()["id"])
+            assert preview["result"]["outputs"]["output"]["rows"] == [
+                {"value": maximum},
+                {"value": expected},
+            ]
+
+
+def test_preview_keeps_arrow_jsonl_timestamps_alongside_uint64(tmp_path):
+    project = _uint64_project(
+        '{"id":1,"ts":"2026-01-01T00:00:00Z"}\n{"id":2,"ts":"2026-01-01T00:00:01Z"}'
+    )
+    node = project["graph"]["nodes"][0]
+    node["operator"]["query"] = "SELECT * FROM input"
+    node["input_ports"][0]["schema"] = [
+        {"name": "id", "data_type": "uint64", "nullable": True},
+        {"name": "ts", "data_type": "timestamp[us]", "nullable": True},
+    ]
+    app = create_app(
+        project_directory=tmp_path, run_manager=RunManager(use_processes=False)
+    )
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/v3/previews", json={"project_id": project["id"], "project": project}
+        )
+        assert response.status_code == 202, response.text
+        preview = _completed_preview(client, response.json()["id"])
+        assert preview["result"]["outputs"]["output"]["rows"] == [
+            {"id": 1, "ts": "2026-01-01T00:00:00"},
+            {"id": 2, "ts": "2026-01-01T00:00:01"},
+        ]
+
+
+@pytest.mark.parametrize("content", ["", 'null\n{"value":1}'])
+def test_preview_rejects_invalid_json_lines_with_declared_uint64(tmp_path, content):
+    project = _uint64_project(content)
+    app = create_app(
+        project_directory=tmp_path, run_manager=RunManager(use_processes=False)
+    )
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/v3/previews", json={"project_id": project["id"], "project": project}
+        )
+        assert response.status_code == 422, response.text
+        assert "JSON input" in response.json()["detail"]
