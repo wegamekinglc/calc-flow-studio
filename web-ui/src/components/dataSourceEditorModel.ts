@@ -1,3 +1,4 @@
+import { containsNumber, parseSourceJson } from '../sourceJson';
 import type { DataSourceSpec, JSONValue } from '../types';
 
 export const DATA_SOURCE_FORMATS = ['inline_json', 'json', 'csv', 'arrow_ipc'] as const;
@@ -16,11 +17,10 @@ type Materialization =
 
 const unsafeIntegerError = '数值超出安全整数范围，请使用 JSON / JSONL 原始文本、Arrow IPC 或字符串';
 
-const checkJsonNumber = (_key: string, value: unknown) => {
-  if (typeof value === 'number' && Math.abs(value) > Number.MAX_SAFE_INTEGER) {
+const checkJsonNumbers = (value: unknown) => {
+  if (containsNumber(value, (number) => Math.abs(number) > Number.MAX_SAFE_INTEGER)) {
     throw new RangeError(unsafeIntegerError);
   }
-  return value;
 };
 
 const sourceDraft = (source: DataSourceSpec): Pick<DataSourceDraft, 'dataText' | 'error'> => {
@@ -28,8 +28,8 @@ const sourceDraft = (source: DataSourceSpec): Pick<DataSourceDraft, 'dataText' |
     return { dataText: source.data, error: null };
   }
   try {
-    // A loaded document may already have been rounded by the browser's JSON decoder.
-    return { dataText: JSON.stringify(source.data, checkJsonNumber, 2), error: null };
+    checkJsonNumbers(source.data);
+    return { dataText: JSON.stringify(source.data, null, 2), error: null };
   } catch (error) {
     if (!(error instanceof RangeError)) throw error;
     return { dataText: null, error: `${error.message}。请重新载入原始数据` };
@@ -59,7 +59,8 @@ export const parseInlineJson = (text: string):
   | { ok: true; data: JSONValue }
   | { ok: false; error: string } => {
   try {
-    const data = JSON.parse(text, checkJsonNumber) as JSONValue;
+    const data = parseSourceJson(text);
+    checkJsonNumbers(data);
     return { ok: true, data };
   } catch (error) {
     return { ok: false, error: error instanceof RangeError ? error.message : '内嵌 JSON 格式无效' };

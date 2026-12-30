@@ -45,6 +45,7 @@ from calc_flow_studio.models import (
     PreviewCreateRequest,
     ProjectCreateRequest,
     ProjectDraftRequest,
+    ProjectInvalidResponse,
     ProjectSummary,
     ResourceLimits,
     RunEvent,
@@ -85,8 +86,14 @@ from calc_flow_studio.web_errors import (
 API_PREFIX = "/api/v3"
 
 
-class _JobEventStreamResponse(StreamingResponse):
-    media_type = "text/event-stream"
+_EXECUTION_ERRORS = {
+    404: {"description": "Project not found", "model": HttpErrorResponse},
+    409: {"description": "Project ID does not match draft", "model": HttpErrorResponse},
+    422: {
+        "description": "Invalid project, request, or execution input",
+        "model": ProjectInvalidResponse | HttpErrorResponse,
+    },
+}
 
 
 def _job_event_json(event: RunEvent) -> str:
@@ -597,11 +604,15 @@ def register_preview_routes(
 ) -> None:
     """Run batch inputs through the bounded preview worker lifecycle."""
 
+    preview_not_found = {
+        404: {"description": "Batch preview not found", "model": HttpErrorResponse}
+    }
+
     @app.post(
         f"{API_PREFIX}/previews",
         response_model=RunResponse,
         status_code=status.HTTP_202_ACCEPTED,
-        responses=PROJECT_INVALID_422,
+        responses=_EXECUTION_ERRORS,
     )
     async def create_preview(request: PreviewCreateRequest) -> RunResponse:
         project = await _execution_project(
@@ -629,11 +640,19 @@ def register_preview_routes(
             raise http_error(status.HTTP_404_NOT_FOUND, "batch preview not found")
         return preview
 
-    @app.get(f"{API_PREFIX}/previews/{{preview_id}}", response_model=RunResponse)
+    @app.get(
+        f"{API_PREFIX}/previews/{{preview_id}}",
+        response_model=RunResponse,
+        responses=preview_not_found,
+    )
     async def get_preview(preview_id: str) -> RunResponse:
         return await stored_preview(preview_id)
 
-    @app.delete(f"{API_PREFIX}/previews/{{preview_id}}", response_model=RunResponse)
+    @app.delete(
+        f"{API_PREFIX}/previews/{{preview_id}}",
+        response_model=RunResponse,
+        responses=preview_not_found,
+    )
     async def cancel_preview(preview_id: str) -> RunResponse:
         await stored_preview(preview_id)
         return await run_in_threadpool(run_manager.cancel, preview_id)
@@ -648,12 +667,28 @@ def register_job_routes(
     """Attach the continuous-job lifecycle and event-stream routes."""
 
     job_not_found = {404: {"description": "Job not found", "model": HttpErrorResponse}}
+    command_errors = {
+        **job_not_found,
+        422: {
+            "description": "Job command rejected or invalid request",
+            "content": {
+                "application/json": {
+                    "schema": {
+                        "anyOf": [
+                            {"$ref": "#/components/schemas/HttpErrorResponse"},
+                            {"$ref": "#/components/schemas/HTTPValidationError"},
+                        ]
+                    }
+                }
+            },
+        },
+    }
 
     @app.post(
         f"{API_PREFIX}/jobs",
         response_model=JobResponse,
         status_code=status.HTTP_202_ACCEPTED,
-        responses=PROJECT_INVALID_422,
+        responses=_EXECUTION_ERRORS,
     )
     async def create_job(request: JobCreateRequest) -> JobResponse:
         project = await _execution_project(
@@ -706,6 +741,7 @@ def register_job_routes(
     @app.post(
         f"{API_PREFIX}/jobs/{{job_id}}/checkpoint",
         response_model=JobResponse,
+        responses=command_errors,
     )
     async def trigger_job_checkpoint(job_id: str) -> JobResponse:
         try:
@@ -720,6 +756,7 @@ def register_job_routes(
     @app.post(
         f"{API_PREFIX}/jobs/{{job_id}}/shutdown",
         response_model=JobResponse,
+        responses=command_errors,
     )
     async def shutdown_job(job_id: str) -> JobResponse:
         try:
@@ -734,6 +771,7 @@ def register_job_routes(
     @app.post(
         f"{API_PREFIX}/jobs/{{job_id}}/cancel",
         response_model=JobResponse,
+        responses=command_errors,
     )
     async def cancel_job(job_id: str) -> JobResponse:
         try:
@@ -747,16 +785,25 @@ def register_job_routes(
 
     @app.get(
         f"{API_PREFIX}/jobs/{{job_id}}/events",
-        response_class=_JobEventStreamResponse,
+        response_class=StreamingResponse,
+        # Register the data model separately from the raw SSE response body.
+        response_model=RunEvent,
         responses={
+            **job_not_found,
             200: {
-                "model": RunEvent,
+                "content": {
+                    "text/event-stream": {
+                        "schema": {"type": "string"},
+                        "x-sse-data-schema": {"$ref": "#/components/schemas/RunEvent"},
+                    }
+                },
                 "description": (
-                    "Each SSE data field contains one RunEvent. Resume after "
+                    "SSE text stream. Each data field contains one JSON-encoded "
+                    "RunEvent. Retry and keep-alive frames have no data. Resume after "
                     "Last-Event-ID. Missing or expired cursors replay from the "
                     f"oldest of the last {EVENT_REPLAY_LIMIT} events with original IDs."
                 ),
-            }
+            },
         },
     )
     async def get_job_events(
@@ -804,7 +851,8 @@ def register_job_routes(
                 if job_status in terminal:
                     return
 
-        return _JobEventStreamResponse(
+        return StreamingResponse(
             stream(),
+            media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )

@@ -101,9 +101,12 @@ def test_openapi_describes_asof_integer_strings_in_event_stream(tmp_path):
     response = document["paths"]["/api/v3/jobs/{job_id}/events"]["get"]["responses"][
         "200"
     ]
-    assert response["content"]["text/event-stream"]["schema"]["$ref"].endswith(
-        "/RunEvent"
-    )
+    stream = response["content"]["text/event-stream"]
+    assert stream["schema"] == {"type": "string"}
+    assert stream["x-sse-data-schema"] == {"$ref": "#/components/schemas/RunEvent"}
+    assert schemas["RunEvent"]["properties"]["stream_asof_joins"]["anyOf"][0][
+        "items"
+    ] == {"$ref": "#/components/schemas/StreamAsofJoinMetrics"}
 
 
 def test_sse_preserves_explicit_null_asof_watermarks(tmp_path):
@@ -132,6 +135,7 @@ def test_sse_preserves_explicit_null_asof_watermarks(tmp_path):
     payload = json.loads(
         next(line[6:] for line in frame.splitlines() if line.startswith("data: "))
     )
+    assert RunEvent.model_validate(payload) == event
     assert payload["stream_asof_joins"][0]["output_watermark_micros"] is None
 
 

@@ -11,7 +11,7 @@ import {
   type Source,
   type Table,
 } from './model';
-import { exactInteger, series, timestamp } from './series';
+import { exactInteger, groupKey, series, timestamp } from './series';
 
 const fields = [{ ...blankField(), name: 'value', data_type: 'int64' }];
 const version = {
@@ -104,7 +104,7 @@ describe('time series', () => {
       { time: '2026-06-01T00:00:01', value: null, group: 'A' },
       { time: '2026-06-01T00:00:01', value: 3, group: 'B' },
     ];
-    const points = series(rows, 'time', 'value', 'group', 'A');
+    const points = series(rows, 'time', 'value', 'group', groupKey('A'));
     expect(points.map((p) => p.y)).toEqual([14.25, 0]);
     expect(points[1]?.t).toEqual(timestamp('2026-06-01T00:00:04Z'));
     expect(points[1]?.row).toBe(rows[0]);

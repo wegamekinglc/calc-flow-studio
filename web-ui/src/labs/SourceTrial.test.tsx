@@ -127,7 +127,7 @@ it.each([true, false])('keeps floating point tokens on the other input or blocks
 function setup(data = fixture()) {
   const { project, parent, catalog } = data;
   vi.spyOn(api, 'sources').mockResolvedValue(catalog);
-  vi.spyOn(api, 'projectText').mockImplementation(async () => JSON.stringify(project));
+  vi.spyOn(api, 'project').mockImplementation(async () => structuredClone(project));
   vi.spyOn(api, 'source').mockResolvedValue(parent);
   const start = vi.spyOn(api, 'startPreview');
   return { ...selectTrial(data), start, project };

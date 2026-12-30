@@ -3,7 +3,7 @@ import { useElementWidth } from '../components/panelLayout';
 import { readableField } from './labels';
 import { Maximize, Minimize, ArrowRight, GitBranch } from 'lucide-react';
 import { api } from '../api/client';
-import { columns, exactInteger, series, timeLabel, type Point } from './series';
+import { columns, exactInteger, groupKey, series, timeLabel, type Point } from './series';
 import { dateLabel, display, problem, type ResultRun, type Row, type Table } from './model';
 
 const number = (n: number) => n.toLocaleString('en-US', { maximumSignificantDigits: 7 });
@@ -240,9 +240,9 @@ export function Chart({
   const [axis, setAxis] = useState(times[0]?.name ?? '');
   const [group, setGroup] = useState(() => {
     if (!axis || new Set(table.rows.map((row) => row[axis])).size === table.rows.length) return '';
-    return groups.find((c) => new Set(table.rows.map((row) => row[c.name])).size > 1)?.name ?? '';
+    return groups.find((c) => new Set(table.rows.map((row) => groupKey(row[c.name]))).size > 1)?.name ?? '';
   });
-  const [filter, setFilter] = useState(() => (selected && group ? display(selected[group]) : ''));
+  const [filter, setFilter] = useState(() => (selected && group ? groupKey(selected[group]) : ''));
   const [windowMs, setWindow] = useState(0);
   const [range, setRange] = useState([0, 100]);
   const [compare, setCompare] = useState('');
@@ -264,8 +264,14 @@ export function Chart({
     return () => ctrl.abort();
   }, [compare, output]);
   if (!values.length) return <p className="lab-empty">当前结果没有数值字段，请选择包含数值的输出表。</p>;
-  const options = [...new Set(table.rows.map((r) => display(r[group])))];
-  const groupValue = options.includes(filter) ? filter : (options[0] ?? '');
+  const options = new Map<string, string>();
+  if (group) {
+    for (const row of table.rows) {
+      const raw = row[group];
+      options.set(groupKey(raw), raw == null ? '∅（空值）' : display(raw));
+    }
+  }
+  const groupValue = options.has(filter) ? filter : (options.keys().next().value ?? '');
   const points = series(table.rows, axis, value, group, groupValue);
   const streaming = run.mode === 'stream';
   const from = range[0] ?? 0,
@@ -344,8 +350,8 @@ export function Chart({
                 setFilter(e.target.value);
                 onPin();
               }}>
-                {options.map((o) => (
-                  <option key={o}>{o}</option>
+                {[...options].map(([key, label]) => (
+                  <option key={key} value={key}>{label}</option>
                 ))}
               </select>
             </label>

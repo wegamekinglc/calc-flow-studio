@@ -1,6 +1,7 @@
 import type { Edge } from '@xyflow/react';
 import type { CalculationFlowNode as FlowNode } from '../components/CalculationNode';
 import type { ProjectDocument } from '../types';
+import { isRawNumber } from '../sourceJson';
 import { externalOutputs } from '../portNamesModel';
 import { externalInputs, sourceVersion } from './model';
 import { outputKey, outputName, titleOf } from './labels';
@@ -43,13 +44,9 @@ export function metricInputs(p: ProjectDocument) {
         fields = Object.entries(row).map(([name, v]) => ({
           name,
           data_type:
-            typeof v === 'number'
-              ? Number.isInteger(v)
-                ? 'int64'
-                : 'float64'
-              : typeof v === 'boolean'
-                ? 'bool'
-                : 'string',
+            typeof v === 'number' || isRawNumber(v)
+              ? Number.isInteger(v) ? 'int64' : 'float64'
+              : typeof v === 'boolean' ? 'bool' : 'string',
           nullable: true,
         }));
     }

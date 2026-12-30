@@ -3,12 +3,42 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import { api } from '../api/client';
 import { blankProject } from '../types';
+import { Chart } from './Chart';
 import { ResultsLab } from './ResultsLab';
 import type { Table } from './model';
 
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+});
+
+it('isolates null and literal ∅ groups in the selected series and its statistics', () => {
+  const table: Table = {
+    kind: 'table', metadata: {}, total_rows: 2, truncated: false,
+    schema: [
+      { name: 'time', type: 'timestamp[us]', nullable: false },
+      { name: 'group', type: 'string', nullable: true },
+      { name: 'value', type: 'int64', nullable: false },
+    ],
+    rows: [
+      { time: '2026-01-01', group: null, value: 12 },
+      { time: '2026-01-01', group: '∅', value: 24 },
+    ],
+  };
+  const run = {
+    id: 'batch', project_id: 'test', name: 'test', mode: 'batch' as const, status: 'completed',
+    created_at: '2026-01-01', outputs: ['out'], readings: [], input_signature: null,
+  };
+  render(<Chart table={table} run={run} output="out" history={[]} value="value"
+    selected={table.rows[1]} onView={vi.fn()} onValue={vi.fn()} onPin={vi.fn()} />);
+  const group = screen.getByLabelText('组值') as HTMLSelectElement;
+  expect(group.options).toHaveLength(2);
+  expect(group.options[0]!.text).not.toBe(group.options[1]!.text);
+  expect(group.selectedIndex).toBe(1);
+  expect(screen.getByText('平均值').parentElement).toHaveTextContent('平均值24');
+  fireEvent.change(group, { target: { value: group.options[0]!.value } });
+  expect(screen.getByText('平均值').parentElement).toHaveTextContent('平均值12');
+  expect(screen.getByText(/1 个点/)).toBeVisible();
 });
 
 it('compares overlapping integer points on a paused snapshot and resets across groups and resume', async () => {
@@ -56,13 +86,16 @@ it('compares overlapping integer points on a paused snapshot and resets across g
   expect(comparison()).toHaveTextContent('差额 -1');
   await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
   expect(outputs).toHaveBeenCalledTimes(1);
-  const group = screen.getByLabelText('组值');
-  fireEvent.change(group, { target: { value: 'B' } });
+  const selectGroup = (name: string) => {
+    const option = screen.getByRole('option', { name }) as HTMLOptionElement;
+    fireEvent.change(screen.getByLabelText('组值'), { target: { value: option.value } });
+  };
+  selectGroup('B');
   expect(screen.queryByRole('button', { name: '取消固定' })).toBeNull();
   move('ArrowRight');
   expect(comparison()).toHaveTextContent('无法比较');
   expect(screen.getByRole('button', { name: '设为起点' })).toBeDisabled();
-  fireEvent.change(group, { target: { value: 'A' } });
+  selectGroup('A');
   move('ArrowRight');
   click('设为终点');
   expect(comparison()).not.toHaveTextContent('差额 -1');

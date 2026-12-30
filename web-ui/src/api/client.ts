@@ -1,3 +1,4 @@
+import { parseProjectJson } from '../sourceJson';
 import type {
   CapabilitiesResponse,
   CatalogResponse,
@@ -121,6 +122,11 @@ async function request<T>(
   return decoder ? decoder(value) : value as T;
 }
 
+async function requestProject(path: string, init?: RequestInit): Promise<ProjectDocument> {
+  const result = await response(path, init);
+  return parseProjectJson(await result.text());
+}
+
 async function requestText(
   path: string,
   init?: RequestInit,
@@ -176,9 +182,8 @@ export const api = {
     null,
     { signal },
   ),
-  marketValueExample: (mode: ProjectDocument['runtime']['mode']) => request<ProjectDocument>(
+  marketValueExample: (mode: ProjectDocument['runtime']['mode']) => requestProject(
     `${API_PREFIX}/examples/strategy-market-value?mode=${mode}`,
-    null,
     { cache: 'no-store' },
   ),
   startMarketValueComparison: () => request<components['schemas']['MarketValueComparisonRun']>(
@@ -195,9 +200,8 @@ export const api = {
     null,
     { signal },
   ),
-  compilePython: (source: string, project: ProjectDocument) => request<ProjectDocument>(
+  compilePython: (source: string, project: ProjectDocument) => requestProject(
     `${API_PREFIX}/python/compile`,
-    null,
     { method: 'POST', body: JSON.stringify({ source, project }) },
   ),
   codeDiagnostics: (language: 'python' | 'sql', source: string, signal: AbortSignal) =>
@@ -207,19 +211,16 @@ export const api = {
       { method: 'POST', body: JSON.stringify({ source }), signal },
     ),
   createProject: (project: ProjectCreateRequest) =>
-    request<ProjectDocument>(`${API_PREFIX}/projects`, null, {
+    requestProject(`${API_PREFIX}/projects`, {
       method: 'POST',
       body: JSON.stringify(project),
     }),
-  project: (id: string, signal?: AbortSignal) => request<ProjectDocument>(
+  project: (id: string, signal?: AbortSignal) => requestProject(
     `${API_PREFIX}/projects/${pathId(id)}`,
-    null,
     { signal },
   ),
-  projectText: (id: string, signal: AbortSignal) =>
-    response(`${API_PREFIX}/projects/${pathId(id)}`, { signal }).then((result) => result.text()),
   saveProject: (project: ProjectDocument) =>
-    request<ProjectDocument>(`${API_PREFIX}/projects/${pathId(project.id)}`, null, {
+    requestProject(`${API_PREFIX}/projects/${pathId(project.id)}`, {
       method: 'PUT',
       body: JSON.stringify(project),
     }),
@@ -230,9 +231,8 @@ export const api = {
       method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file, signal,
     }),
   importProject: (document: string, format: 'json' | 'yaml', replace = false) =>
-    request<ProjectDocument>(
+    requestProject(
       `${API_PREFIX}/projects/import?format=${format}&replace=${String(replace)}`,
-      null,
       {
         method: 'POST',
         headers: {

@@ -17,7 +17,12 @@ from studio_client import TestClient
 
 import calc_flow_studio.run_manager as run_manager_module
 from calc_flow_studio.app import create_app
-from calc_flow_studio.models import ResourceLimits, RunStatus
+from calc_flow_studio.models import (
+    HttpErrorResponse,
+    ResourceLimits,
+    RunEvent,
+    RunStatus,
+)
 from calc_flow_studio.run_manager import RunManager, RunManagerError
 
 
@@ -386,8 +391,8 @@ def test_job_event_window_replays_retained_ids_and_terminal_event(
 ) -> None:
     def worker(_project_json: str, _commands: object, output: object) -> None:
         for rows in range(1500):
-            output.put({"kind": "progress", "throughput_rows": rows})
-        output.put({"kind": "terminal", "state": "completed"})
+            output.put({"kind": "progress", "throughput_rows": rows, "epoch": 6})
+        output.put({"kind": "terminal", "state": "completed", "epoch": 7})
 
     monkeypatch.setattr(run_manager_module, "_execute_continuous_worker", worker)
     (tmp_path / "input.json").write_text('{"value": 1}')
@@ -407,19 +412,29 @@ def test_job_event_window_replays_retained_ids_and_terminal_event(
             range(1441, 1500)
         )
 
-        def replay(after: int) -> list[int]:
+        def replay(after: int) -> list[RunEvent]:
             response = client.get(
                 f"/api/v3/jobs/{job.id}/events", headers={"Last-Event-ID": str(after)}
             )
             assert response.status_code == 200
-            return [
-                int(line[4:])
-                for line in response.text.splitlines()
-                if line.startswith("id: ")
+            assert response.headers["content-type"].startswith("text/event-stream")
+            lines = response.text.splitlines()
+            ids = [int(line[4:]) for line in lines if line.startswith("id: ")]
+            events = [
+                RunEvent.model_validate_json(line[6:])
+                for line in lines
+                if line.startswith("data: ")
             ]
+            assert ids == [event.sequence for event in events]
+            return events
 
-        assert replay(0) == list(range(last - 1023, last + 1))
-        assert replay(last - 2) == [last - 1, last]
+        assert [e.sequence for e in replay(0)] == list(range(last - 1023, last + 1))
+        resumed = replay(last - 2)
+        assert [e.sequence for e in resumed] == [last - 1, last]
+        assert [(e.type, e.epoch) for e in resumed] == [
+            ("progress", 6),
+            ("terminal", 7),
+        ]
         assert replay(last) == []
 
 
@@ -455,6 +470,8 @@ def test_job_lifecycle_checkpoint_sse_and_reconnect_are_payload_free(
     assert "event: progress" in events.text
     assert "event: checkpoint" in events.text
     assert "event: terminal" in events.text
+    terminal = json.loads(events.text.split("event: terminal\ndata: ")[1])
+    assert "epoch" not in terminal
     assert '"throughput_rows":7' in events.text
     assert '"backpressure_events":2' in events.text
     assert '"late_rows":1' in events.text
@@ -856,3 +873,51 @@ def test_join_metrics_reach_progress_events(
     assert joins[0]["emitted_match_rows"] == 1
     assert joins[0]["left"]["watermark_micros"] == "-9223372036854775808"
     assert joins[0]["right"]["watermark_micros"] is None
+
+
+@pytest.mark.parametrize("route", ["jobs", "previews"])
+def test_execution_errors_match_documented_json_responses(tmp_path, route):
+    project = _batch_project() if route == "jobs" else _stream_project(tmp_path)
+    path = f"/api/v3/{route}"
+    app = create_app(project_directory=tmp_path / "projects")
+    responses = app.openapi()["paths"][path]["post"]["responses"]
+    with TestClient(app) as client:
+        for body, status in [
+            ({"project_id": project["id"], "project": project}, 422),
+            ({"project_id": "other", "project": project}, 409),
+            ({"project_id": "missing"}, 404),
+        ]:
+            response = client.post(path, json=body)
+            assert response.status_code == status, response.text
+            HttpErrorResponse.model_validate(response.json())
+            schema = responses[str(status)]["content"]["application/json"]["schema"]
+            variants = schema.get("anyOf", [schema])
+            assert {"$ref": "#/components/schemas/HttpErrorResponse"} in variants
+            if status == 422:
+                assert {
+                    "$ref": "#/components/schemas/ProjectInvalidResponse"
+                } in variants
+
+
+def test_missing_preview_and_job_routes_document_json_errors(tmp_path):
+    app = create_app(project_directory=tmp_path / "projects")
+    paths = app.openapi()["paths"]
+    with TestClient(app) as client:
+        for method, route in [
+            ("get", "previews/{preview_id}"),
+            ("delete", "previews/{preview_id}"),
+            ("get", "jobs/{job_id}/events"),
+            ("post", "jobs/{job_id}/checkpoint"),
+            ("post", "jobs/{job_id}/shutdown"),
+            ("post", "jobs/{job_id}/cancel"),
+        ]:
+            path = f"/api/v3/{route}"
+            response = client.request(
+                method, path.format(preview_id="missing", job_id="missing")
+            )
+            assert response.status_code == 404
+            HttpErrorResponse.model_validate(response.json())
+            documented = paths[path][method]["responses"]["404"]
+            assert documented["content"]["application/json"]["schema"] == {
+                "$ref": "#/components/schemas/HttpErrorResponse"
+            }
