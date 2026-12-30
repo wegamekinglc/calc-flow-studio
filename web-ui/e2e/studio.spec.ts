@@ -425,6 +425,49 @@ test.describe('Data source dialog and toolbar layout', () => {
   }
 });
 
+test('preserves floating point division when previewing and saving inline data', async ({ page, request }) => {
+  const id = 'floating_input_e2e';
+  const document = {
+    format_version: 3, id, name: 'Floating input', runtime: { mode: 'batch', options: {} },
+    graph: {
+      name: 'division',
+      nodes: [{
+        id: 'calculate',
+        operator: { kind: 'sql', query: 'SELECT value / 2 AS half FROM input', aliases: ['input'] },
+      }],
+    },
+    data_sources: [{ id: 'sample', input: 'input', format: 'inline_json', data: [{ value: 1 }] }],
+  };
+  const created = await postWithLaunchToken(request, projectsUrl, {
+    headers: { 'Content-Type': 'application/json' },
+    data: JSON.stringify(document).replace('"value":1', '"value":1.0'),
+  });
+  expect(created.status()).toBe(201);
+  try {
+    await page.goto('/');
+    await manage(page);
+    await page.getByLabel('选择指标', { exact: true }).selectOption(id);
+    const half = page.getByRole('region', { name: '批处理输出 output' }).locator('tbody td');
+    await page.getByRole('button', { name: '预览草稿' }).click();
+    await expect(half).toHaveText(['0.5'], { timeout: 15_000 });
+
+    await configure(page);
+    await page.getByRole('button', { name: '编辑数据源 sample' }).click();
+    const dialog = page.getByRole('dialog', { name: '编辑数据源 sample' });
+    await dialog.getByRole('textbox').fill('[{"value":3.0}]');
+    await dialog.getByRole('button', { name: '确认' }).click();
+    await finish(page);
+    await page.getByRole('button', { name: '运行批处理', exact: true }).click();
+    await expect(page.locator('.open-output:enabled').first()).toBeVisible();
+    await monitor(page);
+    await expect(half).toHaveText(['1.5'], { timeout: 15_000 });
+    await expect(page.getByTitle('value · float64')).toBeVisible();
+    expect(await (await request.get(projectsUrl + '/' + id)).text()).toMatch(/"value":\s*3\.0/);
+  } finally {
+    await deleteWithLaunchToken(request, projectsUrl + '/' + id);
+  }
+});
+
 test('previews a new draft and a changed formula without writing either to the project store', async ({
   page,
   request,

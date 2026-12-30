@@ -14,6 +14,7 @@ from contextlib import suppress
 from dataclasses import asdict, dataclass
 from dataclasses import field as dataclass_field
 from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from io import BytesIO
 from itertools import islice
@@ -480,27 +481,83 @@ def _check_encoded_size(encoded_size: int, max_bytes: int) -> None:
         raise RunManagerError(f"encoded input exceeds the {max_bytes} byte limit")
 
 
-def _records_table(value: object, *, columns_only: bool = False) -> pa.Table:
+def _uint64_array(name: str, values: list[object]) -> pa.Array:
+    # Check before int conversion: Arrow truncates fractions, and a binary
+    # float can already have lost integer digits or the fractional part.
+    normalized = []
+    needs_cast = False
+    for row, value in enumerate(values, start=1):
+        if type(value) in (int, float, Decimal):
+            if not 0 <= value < 2**64 or int(value) != value:
+                raise RunManagerError(
+                    f"input field {name!r} at row {row} cannot be represented as uint64"
+                )
+            value = int(value)
+        elif value is not None:
+            # Preserve the existing safe cast for e.g. decimal strings.
+            needs_cast = True
+        normalized.append(value)
+    if needs_cast:
+        return pa.array(normalized).cast(pa.uint64(), safe=True)
+    return pa.array(normalized, type=pa.uint64())
+
+
+def _records_table(
+    value: object,
+    *,
+    columns_only: bool,
+    uint64_fields: set[str],
+    max_bytes: int,
+    record_limits: tuple[int, int] | None,
+) -> pa.Table:
+    if isinstance(value, dict) and all(
+        isinstance(item, list) for item in value.values()
+    ):
+        columns = value.items()
+    elif columns_only:
+        raise RunManagerError("columns input must be an object of column lists")
+    else:
+        rows = [value] if isinstance(value, dict) else value
+        if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+            raise RunManagerError("records input must be a list of record objects")
+        # Arrow's from_pylist only infers keys present in the first record.
+        names = dict.fromkeys(name for row in rows for name in row)
+        if record_limits is not None:
+            max_rows, max_columns = record_limits
+            if len(rows) > max_rows or len(names) > max_columns:
+                raise RunManagerError(
+                    f"每个数据源最多 {max_columns} 列、{max_rows:,} 行"
+                )
+        columns = ((name, [row.get(name) for row in rows]) for name in names)
+
+    # Materialize one column at a time so sparse rows cannot expand into an
+    # unbounded dense Python matrix before the decoded byte limit is checked.
+    arrays = {}
+    size = 0
+    for name, values in columns:
+        try:
+            if name in uint64_fields:
+                array = _uint64_array(name, values)
+            else:
+                # parse_float applies to the whole document. Other columns
+                # still use the usual JSON double inference.
+                if uint64_fields:
+                    values = [float(v) if isinstance(v, Decimal) else v for v in values]
+                array = pa.array(values)
+        except (pa.ArrowException, OverflowError, TypeError, ValueError) as error:
+            raise RunManagerError(
+                f"input field {name!r} could not be converted to Arrow: {error}"
+            ) from error
+        size += array.nbytes
+        if size > max_bytes:
+            raise RunManagerError(f"decoded input exceeds the {max_bytes} byte limit")
+        arrays[name] = array
     try:
-        if isinstance(value, dict):
-            if columns_only and all(type(item) is list for item in value.values()):
-                return pa.table(value)
-            if value and all(type(item) is list for item in value.values()):
-                return pa.table(value)
-            if columns_only:
-                raise RunManagerError("columns input must be an object of column lists")
-            return pa.Table.from_pylist([value])
-        if not columns_only and isinstance(value, list):
-            if not all(isinstance(record, dict) for record in value):
-                raise RunManagerError("records input must be a list of record objects")
-            return pa.Table.from_pylist(value)
+        return pa.table(arrays)
     except (pa.ArrowException, TypeError, ValueError) as error:
         raise RunManagerError(
             f"input could not be converted to an Arrow table: {error}"
         ) from error
-    if columns_only:
-        raise RunManagerError("columns input must be an object of column lists")
-    raise RunManagerError("records input must be a list of record objects")
 
 
 def _arrow_reader(raw: bytes) -> pa.RecordBatchReader | pa.ipc.RecordBatchFileReader:
@@ -515,20 +572,47 @@ def _arrow_reader(raw: bytes) -> pa.RecordBatchReader | pa.ipc.RecordBatchFileRe
             ) from error
 
 
+def _uint64_json_lines(raw: bytes, fields: set[str]) -> list[dict[str, object]]:
+    rows = []
+    for line in BytesIO(raw):
+        if not line.strip():
+            continue
+        row = json.loads(line, parse_float=Decimal)
+        if not isinstance(row, dict):
+            raise RunManagerError("JSON input must contain record objects")
+        rows.append({key: value for key, value in row.items() if key in fields})
+    return rows
+
+
 def _decode_source(
     format: str,
     data: object,
     *,
     max_bytes: int,
     use_threads: bool = True,
+    schema: pa.Schema | None = None,
+    record_limits: tuple[int, int] | None = None,
 ) -> tuple[pa.Table, int, int]:
     """Decode one saved/request source and return table and both size domains."""
+    uint64_fields = {
+        field.name for field in schema or () if pa.types.is_uint64(field.type)
+    }
+
+    def records(value: object) -> pa.Table:
+        return _records_table(
+            value,
+            columns_only=format == "columns",
+            uint64_fields=uint64_fields,
+            max_bytes=max_bytes,
+            record_limits=record_limits,
+        )
+
     if format in ("records", "columns", "inline_json") or (
         format == "json" and not isinstance(data, str)
     ):
         encoded_size = _json_size(data)  # type: ignore[arg-type]
         _check_encoded_size(encoded_size, max_bytes)
-        table = _records_table(data, columns_only=format == "columns")
+        table = records(data)
     elif format == "csv":
         if not isinstance(data, str):
             raise RunManagerError("CSV input data must be text")
@@ -547,19 +631,32 @@ def _decode_source(
         encoded_size = len(raw)
         _check_encoded_size(encoded_size, max_bytes)
         try:
-            decoded = json.loads(data)
+            decoded = json.loads(data, parse_float=Decimal if uint64_fields else None)
+        except InvalidOperation as error:
+            raise RunManagerError("JSON number is out of range") from error
         except json.JSONDecodeError:
             try:
+                # Validate exact tokens before Arrow can round or reject them.
+                exact = (
+                    records(_uint64_json_lines(raw, uint64_fields))
+                    if uint64_fields
+                    else None
+                )
+                # Keep Arrow's JSONL validation, field order and timestamp inference.
                 table = pa_json.read_json(
                     pa.BufferReader(raw),
                     read_options=pa_json.ReadOptions(use_threads=use_threads),
                 )
-            except pa.ArrowException as error:
+                if exact is not None:
+                    for index, name in enumerate(table.column_names):
+                        if name in uint64_fields:
+                            table = table.set_column(index, name, exact[name])
+            except (pa.ArrowException, InvalidOperation, ValueError) as error:
                 raise RunManagerError(
                     "JSON input must be an array, object, or newline-delimited records"
                 ) from error
         else:
-            table = _records_table(decoded)
+            table = records(decoded)
     elif format == "arrow_ipc":
         if not isinstance(data, str):
             raise RunManagerError("Arrow IPC input data must be base64 text")
@@ -749,8 +846,9 @@ def prepare_run(
         source_id = _portable_source_id(requested_source_id or saved[input_name][2])
         metadata: dict[str, JSONValue] = {"source_id": source_id}
         metadata_size = _json_size(metadata)
+        schema = _declared_schema(port)
         table, encoded_size, decoded_size = _decode_source(
-            format, data, max_bytes=options.max_input_bytes
+            format, data, max_bytes=options.max_input_bytes, schema=schema
         )
         encoded_size += metadata_size
         total_encoded += encoded_size
@@ -764,7 +862,6 @@ def prepare_run(
             raise RunManagerError(
                 f"combined inputs exceed the {options.max_rows} row preview limit"
             )
-        schema = _declared_schema(port)
         if schema is not None and not table.schema.equals(schema, check_metadata=True):
             try:
                 table = (
@@ -2295,8 +2392,11 @@ class RunManager:
                 if (
                     kind in ("progress", "checkpoint", "terminal")
                     and type(epoch) is int
+                    and epoch >= 0
                 ):
                     handle.completed_epoch = max(handle.completed_epoch, epoch)
+                else:
+                    epoch = None
                 if kind == "state":
                     self._job_event(
                         handle,
@@ -2360,6 +2460,7 @@ class RunManager:
                     terminal,
                     error,
                     reason_code=reason_code,
+                    epoch=epoch,
                     terminate=False,
                 )
                 return
@@ -2398,6 +2499,7 @@ class RunManager:
         error: str,
         *,
         reason_code: object = None,
+        epoch: int | None = None,
         terminate: bool,
     ) -> None:
         with self._lock:
@@ -2425,6 +2527,7 @@ class RunManager:
                 "terminal",
                 "Job terminated",
                 state=status.value,
+                epoch=epoch,
             )
             worker, commands, output_queue = self._detach_job_resources(handle)
         self._cleanup_job_resources(worker, commands, output_queue, terminate=terminate)

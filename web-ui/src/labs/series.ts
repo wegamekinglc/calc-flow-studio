@@ -1,4 +1,4 @@
-import { display, type Row, type Table } from './model';
+import type { Row, Table } from './model';
 
 export interface Point {
   t: number;
@@ -40,10 +40,14 @@ export function columns(table: Table) {
   return { times, values, groups };
 }
 
+// Keep the JSON type in the key. A display label can itself be a group value.
+export const groupKey = (value: unknown): string =>
+  value === undefined ? 'undefined' : JSON.stringify(value);
+
 export function series(rows: Row[], time: string, value: string, group: string, key: string): Point[] {
   return rows
     .flatMap((row, i) => {
-      if (group && display(row[group]) !== key) return [];
+      if (group && groupKey(row[group]) !== key) return [];
       const raw = row[value];
       if ((typeof raw !== 'number' && typeof raw !== 'string') || raw === '') return [];
       const y = Number(raw);

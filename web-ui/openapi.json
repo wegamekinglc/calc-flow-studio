@@ -13608,15 +13608,43 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpErrorResponse"
+                }
+              }
+            },
+            "description": "Project not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpErrorResponse"
+                }
+              }
+            },
+            "description": "Project ID does not match draft"
+          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProjectInvalidResponse"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProjectInvalidResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HttpErrorResponse"
+                    }
+                  ],
+                  "title": "Response 422 Create Job Api V3 Jobs Post"
                 }
               }
             },
-            "description": "Invalid project document or request"
+            "description": "Invalid project, request, or execution input"
           }
         },
         "summary": "Create Job"
@@ -13696,15 +13724,32 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpErrorResponse"
+                }
+              }
+            },
+            "description": "Job not found"
+          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HttpErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Job command rejected or invalid request"
           }
         },
         "summary": "Cancel Job"
@@ -13735,15 +13780,32 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpErrorResponse"
+                }
+              }
+            },
+            "description": "Job not found"
+          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HttpErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Job command rejected or invalid request"
           }
         },
         "summary": "Trigger Job Checkpoint"
@@ -13784,12 +13846,24 @@
             "content": {
               "text/event-stream": {
                 "schema": {
-                  "$ref": "#/components/schemas/RunEvent",
                   "type": "string"
+                },
+                "x-sse-data-schema": {
+                  "$ref": "#/components/schemas/RunEvent"
                 }
               }
             },
-            "description": "Each SSE data field contains one RunEvent. Resume after Last-Event-ID. Missing or expired cursors replay from the oldest of the last 1024 events with original IDs."
+            "description": "SSE text stream. Each data field contains one JSON-encoded RunEvent. Retry and keep-alive frames have no data. Resume after Last-Event-ID. Missing or expired cursors replay from the oldest of the last 1024 events with original IDs."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpErrorResponse"
+                }
+              }
+            },
+            "description": "Job not found"
           },
           "422": {
             "content": {
@@ -13918,15 +13992,32 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpErrorResponse"
+                }
+              }
+            },
+            "description": "Job not found"
+          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HttpErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Job command rejected or invalid request"
           }
         },
         "summary": "Shutdown Job"
@@ -14235,15 +14326,43 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpErrorResponse"
+                }
+              }
+            },
+            "description": "Project not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpErrorResponse"
+                }
+              }
+            },
+            "description": "Project ID does not match draft"
+          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProjectInvalidResponse"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProjectInvalidResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HttpErrorResponse"
+                    }
+                  ],
+                  "title": "Response 422 Create Preview Api V3 Previews Post"
                 }
               }
             },
-            "description": "Invalid project document or request"
+            "description": "Invalid project, request, or execution input"
           }
         },
         "summary": "Create Preview"
@@ -14273,6 +14392,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpErrorResponse"
+                }
+              }
+            },
+            "description": "Batch preview not found"
           },
           "422": {
             "content": {
@@ -14310,6 +14439,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpErrorResponse"
+                }
+              }
+            },
+            "description": "Batch preview not found"
           },
           "422": {
             "content": {

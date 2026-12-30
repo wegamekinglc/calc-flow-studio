@@ -5,7 +5,7 @@ import { useBatchPreview } from '../hooks/useBatchPreview';
 import type { ProjectDocument, RunResponse } from '../types';
 import { projectName, statusName } from './labels';
 import { problem, type Draft, type Header, type Sample, type Source } from './model';
-import { checkTrial, parseTrialProject, trialProject, type Consumer } from './trialModel';
+import { checkTrial, trialProject, type Consumer } from './trialModel';
 
 interface Candidate {
   draft: Draft;
@@ -53,10 +53,10 @@ function TrialPreview({ draft, sample, catalog, target }: Candidate & { target: 
   useEffect(() => {
     const ctrl = new AbortController();
     request.current = ctrl;
-    void Promise.all([api.source(draft.key, draft.parent, ctrl.signal), api.projectText(target.id, ctrl.signal)])
-      .then(([source, text]) => {
+    void Promise.all([api.source(draft.key, draft.parent, ctrl.signal), api.project(target.id, ctrl.signal)])
+      .then(([source, project]) => {
         if (ctrl.signal.aborted) return;
-        checkTrial(parseTrialProject(text), source, catalog, target, draft, sample);
+        checkTrial(project, source, catalog, target, draft, sample);
         setParent(source);
       })
       .catch((e) => {
@@ -102,9 +102,9 @@ function TrialPreview({ draft, sample, catalog, target }: Candidate & { target: 
     let trial: ProjectDocument | undefined;
     try {
       // A different tab may have published a version or rebound the input since selection.
-      const [text, headers] = await Promise.all([api.projectText(target.id, signal), api.sources(signal)]);
+      const [project, headers] = await Promise.all([api.project(target.id, signal), api.sources(signal)]);
       if (!isLive()) return;
-      trial = trialProject(parseTrialProject(text), parent, headers, target, draft, sample);
+      trial = trialProject(project, parent, headers, target, draft, sample);
       // Keep the POST response so a late submission can still be cancelled after closing.
       const next = await api.startPreview(trial.id, trial);
       if (next.project_id !== trial.id) throw new Error('试算响应与临时指标不匹配。');

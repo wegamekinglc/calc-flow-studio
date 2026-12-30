@@ -1,4 +1,5 @@
 import type { api } from '../api/client';
+import { containsNumber } from '../sourceJson';
 import type { ProjectDocument } from '../types';
 import { findSource, withSourceFields, type Draft, type Header, type Ref, type Sample, type Source } from './model';
 
@@ -22,30 +23,6 @@ export function consumers(
         : [];
     }),
   );
-}
-
-function containsNumber(value: unknown, matches: (n: number) => boolean): boolean {
-  if (typeof value === 'number') return matches(value);
-  return value !== null && typeof value === 'object' &&
-    Object.values(value).some((item) => containsNumber(item, matches));
-}
-
-export function parseTrialProject(text: string): ProjectDocument {
-  const project = JSON.parse(text) as ProjectDocument;
-  // Arrow infers different types for 1.0 and 1. Only structured inputs with
-  // integer-valued numbers need the original tokens. Keep graph fields numeric.
-  if (!project.data_sources.some(({ data }) => containsNumber(data, Number.isSafeInteger))) return project;
-  const { rawJSON } = JSON as { rawJSON?: (source: string) => unknown };
-  const preserved = JSON.parse(text, (_key, value: unknown, context?: { source?: string }) => {
-    if (typeof value !== 'number' || !Number.isSafeInteger(value) || context?.source === String(value)) {
-      return value;
-    }
-    if (!context?.source || !rawJSON) {
-      throw new Error('当前浏览器无法无损复制其他输入的数值类型，请使用 JSON 原始文本或 Arrow IPC。');
-    }
-    return rawJSON(context.source);
-  }) as ProjectDocument;
-  return { ...project, data_sources: preserved.data_sources };
 }
 
 export function checkTrial(

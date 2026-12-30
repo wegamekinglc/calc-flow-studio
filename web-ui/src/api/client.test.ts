@@ -84,6 +84,15 @@ describe('API client', () => {
     );
   });
 
+  it('keeps graph coordinates numeric and ignores quoted decimals without raw JSON support', async () => {
+    const project = blankProject();
+    project.data_sources[0]!.data = [{ id: 1, label: '1.0', nested: [1.25] }];
+    const text = JSON.stringify(project).replace('"x":80', '"x":80.0');
+    vi.stubGlobal('JSON', { parse: JSON.parse, stringify: JSON.stringify });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(text)));
+    await expect(api.project(project.id)).resolves.toEqual(project);
+  });
+
   it('loads the bare UDF catalog', async () => {
     const entries = [{
       provider: 'server',

@@ -1,6 +1,7 @@
 """Infer and materialize a schema in a short-lived, memory-limited process."""
 
-import json
+from __future__ import annotations
+
 import sys
 from base64 import b64encode
 
@@ -30,22 +31,12 @@ def convert(draft: SourceDraft, *, preview_rows: int = 20) -> SourceSample:
         if not fields:
             raise ValueError("请至少定义一个流式字段")
         return SourceSample(fields=fields, rows=[], total=None, ipc="")
-    content = draft.content
-    if draft.format == "json":
-        try:
-            records = json.loads(content)
-        except json.JSONDecodeError:
-            records = None  # The standard decoder also handles newline-delimited JSON.
-        if isinstance(records, list) and all(isinstance(r, dict) for r in records):
-            # Arrow infers the keys from row one. Preserve columns first seen later.
-            keys = dict.fromkeys(k for row in records for k in row)
-            if len(keys) > 128 or len(records) > 100_000:
-                raise ValueError("每个数据源最多 128 列、100,000 行")
-            if records and len(keys) > len(records[0]):
-                records[0] = keys | records[0]
-                content = json.dumps(records, ensure_ascii=False)
     table, _, _ = _decode_source(
-        draft.format, content, max_bytes=10 * 1024 * 1024, use_threads=False
+        draft.format,
+        draft.content,
+        max_bytes=10 * 1024 * 1024,
+        use_threads=False,
+        record_limits=(100_000, 128),
     )
     if table.num_rows > 100000 or not 0 < table.num_columns <= 128:
         raise ValueError("每个数据源支持 1–128 列，最多 100,000 行")

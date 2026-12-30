@@ -62,6 +62,18 @@ describe('data source editor helpers', () => {
     expect(result.drafts.every(({ error }) => error === null)).toBe(true);
   });
 
+  it('never turns an integer-valued float into an integer on submission', () => {
+    const dataText = '[{"value":1.0,"values":[-0.0,1e0,1,1.25,"1.0"]}]';
+    const drafts = createDataSourceDrafts(sources);
+    const result = materializeDataSources(sources, [{ ...at(drafts), dataText }, at(drafts, 1)]);
+    if (typeof (JSON as { rawJSON?: unknown }).rawJSON === 'function') {
+      expect(result.ok).toBe(true);
+      if (result.ok) expect(JSON.stringify(at(result.sources).data)).toBe(dataText);
+    } else {
+      expect(result).toMatchObject({ ok: false, message: expect.stringContaining('无损') });
+    }
+  });
+
   it('marks only invalid inline JSON and returns no stale sources', () => {
     const drafts = createDataSourceDrafts(sources, () => crypto.randomUUID());
     const result = materializeDataSources(sources, [
