@@ -175,6 +175,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v3/jobs/{job_id}/checkpoint-usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Checkpoint Usage */
+        get: operations["get_checkpoint_usage_api_v3_jobs__job_id__checkpoint_usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v3/jobs/{job_id}/events": {
         parameters: {
             query?: never;
@@ -671,6 +688,23 @@ export interface components {
         };
         /** @enum {string} */
         CheckpointSupportValue: "stateless" | "checkpointed_stateful" | "unproven";
+        /**
+         * CheckpointUsage
+         * @description Latest quota check of the entire job working directory.
+         */
+        CheckpointUsage: {
+            /** Limit Bytes */
+            limit_bytes: string;
+            /** Sampled At */
+            sampled_at: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "available" | "unavailable";
+            /** Used Bytes */
+            used_bytes: string | null;
+        };
         /** CodeCheckRequest */
         CodeCheckRequest: {
             /** Source */
@@ -6113,6 +6147,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HttpErrorResponse"] | components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_checkpoint_usage_api_v3_jobs__job_id__checkpoint_usage_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckpointUsage"];
+                };
+            };
+            /** @description Job not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HttpErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

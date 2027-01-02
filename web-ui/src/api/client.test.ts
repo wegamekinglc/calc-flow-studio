@@ -72,6 +72,35 @@ const withSession = (requestMock: ReturnType<typeof vi.fn>) => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('API client', () => {
+  it('checks preview availability with the server even after a previous read', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ detail: 'expired' }, { status: 404 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { signal } = new AbortController();
+    await expect(api.preview('past', signal)).rejects.toEqual(new ApiError('expired', 404));
+    expect(fetchMock).toHaveBeenCalledWith('/api/v3/previews/past',
+      expect.objectContaining({ cache: 'no-store', signal }));
+  });
+
+  it('reads uncached checkpoint samples and rejects inconsistent or lossy fields', async () => {
+    const sample = {
+      status: 'available', sampled_at: '2026-12-31T00:00:00Z',
+      used_bytes: '9007199254740993', limit_bytes: '10000000000000000',
+    };
+    const fetchMock = vi.fn().mockResolvedValueOnce(Response.json(sample));
+    vi.stubGlobal('fetch', fetchMock);
+    const { signal } = new AbortController();
+    await expect(api.checkpointUsage('job-1', signal)).resolves.toEqual(sample);
+    expect(fetchMock).toHaveBeenCalledWith('/api/v3/jobs/job-1/checkpoint-usage',
+      expect.objectContaining({ signal, cache: 'no-store' }));
+    for (const change of [
+      { status: 'pending' }, { status: 'unavailable' }, { used_bytes: 1 }, { limit_bytes: '0' },
+      { used_bytes: '-1' }, { sampled_at: 'bad' }, { used_bytes: null }, { path: '/private' },
+    ]) {
+      fetchMock.mockResolvedValueOnce(Response.json({ ...sample, ...change }));
+      await expect(api.checkpointUsage('job-1')).rejects.toBeInstanceOf(ApiContractError);
+    }
+  });
+
   it('decodes the closed capabilities document at the raw HTTP boundary', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response(JSON.stringify(capabilities)))
@@ -111,6 +140,16 @@ describe('API client', () => {
 
     await expect(api.catalog()).resolves.toEqual(entries);
     expect(fetchMock).toHaveBeenCalledWith('/api/v3/catalog', expect.any(Object));
+  });
+
+  it('retains the structured 422 issue paths when validating a draft', async () => {
+    const project = blankProject();
+    const detail = {
+      kind: 'invalid', valid: false, fingerprint: null,
+      issues: [{ path: 'project.graph.nodes[0].operator', code: 'invalid_join', message: 'invalid join' }],
+    };
+    vi.stubGlobal('fetch', withSession(vi.fn().mockResolvedValue(Response.json({ detail }, { status: 422 }))));
+    await expect(api.validateProject(project.id, project)).resolves.toEqual(detail);
   });
 
   it('surfaces API detail messages and structured validation errors', async () => {

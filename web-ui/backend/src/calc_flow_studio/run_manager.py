@@ -60,6 +60,7 @@ from calc_flow_studio.market_value_replay import (
 )
 from calc_flow_studio.models import (
     CapabilitiesResponse,
+    CheckpointUsage,
     JobResponse,
     JSONValue,
     LateOutputCapabilityResponse,
@@ -1305,6 +1306,7 @@ class _JobHandle:
     status: RunStatus
     created_at: datetime
     work_directory: Path
+    checkpoint_usage: CheckpointUsage
     parquet_sinks: tuple[ParquetSink, ...]
     comparison_preview_id: str | None = None
     replay_evidence: ReplayEvidence | None = None
@@ -1377,7 +1379,8 @@ def _continuous_progress(status: dict[str, object]) -> dict[str, object]:
                 .replace("+00:00", "Z")
             )
         except (OverflowError, OSError, ValueError):
-            watermark = f"{watermark_micros}us"
+            # Arrow timestamps can exceed the datetime range of RunEvent.
+            watermark = None
     return {
         "state": str(status.get("state", "running")),
         "epoch": checkpoint.get("last_completed_epoch"),
@@ -1562,6 +1565,9 @@ def _directory_size(path: Path) -> int:
         try:
             entries = tuple(os.scandir(current))
         except FileNotFoundError:
+            # A nested entry can vanish during cleanup. The job root must exist.
+            if current == path:
+                raise
             continue
         for entry in entries:
             if entry.is_symlink():
@@ -1819,6 +1825,12 @@ class RunManager:
                 status=RunStatus.PENDING,
                 created_at=datetime.now(UTC),
                 work_directory=work_directory,
+                checkpoint_usage=CheckpointUsage(
+                    status="pending",
+                    sampled_at=None,
+                    used_bytes=None,
+                    limit_bytes=str(self._resource_limits.max_checkpoint_disk_bytes),
+                ),
                 parquet_sinks=preview_sinks,
                 comparison_preview_id=comparison_preview_id,
             )
@@ -1945,6 +1957,10 @@ class RunManager:
     def get_job(self, job_id: str) -> JobResponse:
         with self._lock:
             return self._job_response(self._require_job(job_id))
+
+    def get_checkpoint_usage(self, job_id: str) -> CheckpointUsage:
+        with self._lock:
+            return self._require_job(job_id).checkpoint_usage
 
     def get_job_outputs(self, job_id: str) -> dict[str, TableOutputPreview]:
         with self._lock:
@@ -2486,9 +2502,18 @@ class RunManager:
                 return "max_global_resident_memory_bytes"
         try:
             checkpoint_bytes = _directory_size(handle.work_directory)
-        except RunManagerError:
-            return "max_checkpoint_disk_bytes"
-        if checkpoint_bytes > self._resource_limits.max_checkpoint_disk_bytes:
+        except (RunManagerError, OSError):
+            checkpoint_bytes = None
+        limit = self._resource_limits.max_checkpoint_disk_bytes
+        sample = CheckpointUsage(
+            status="unavailable" if checkpoint_bytes is None else "available",
+            sampled_at=datetime.now(UTC),
+            used_bytes=None if checkpoint_bytes is None else str(checkpoint_bytes),
+            limit_bytes=str(limit),
+        )
+        with self._lock:
+            handle.checkpoint_usage = sample
+        if checkpoint_bytes is None or checkpoint_bytes > limit:
             return "max_checkpoint_disk_bytes"
         return None
 

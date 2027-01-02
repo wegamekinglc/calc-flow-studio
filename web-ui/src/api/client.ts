@@ -8,11 +8,11 @@ import type {
   ProjectDocument,
   ProjectSummary,
   RunResponse,
-  ValidationReport,
 } from '../types';
 import {
   ApiContractError,
   decodeCapabilitiesResponse,
+  decodeCheckpointUsage,
   decodeJobList,
   decodeJobOutputsResponse,
   decodeJobResponse,
@@ -84,7 +84,7 @@ async function launchToken(signal?: AbortSignal | null): Promise<string> {
   return body.token;
 }
 
-async function response(path: string, init?: RequestInit): Promise<Response> {
+async function response(path: string, init?: RequestInit, draftValidation = false): Promise<Response> {
   const token = MUTATING_METHODS.has(init?.method?.toUpperCase() ?? 'GET')
     ? await launchToken(init?.signal)
     : null;
@@ -99,8 +99,13 @@ async function response(path: string, init?: RequestInit): Promise<Response> {
   if (!response.ok) {
     let message = `${response.status} ${response.statusText}`;
     try {
-      const body = (await response.json()) as { detail?: unknown };
-      message = detailMessage(body.detail) ?? message;
+      const { detail } = (await response.json()) as { detail?: unknown };
+      // Raw Join validation can reject the draft before the route runs.
+      if (draftValidation && response.status === 422 && detail && typeof detail === 'object' &&
+          'kind' in detail && detail.kind === 'invalid') {
+        return Response.json(detail);
+      }
+      message = detailMessage(detail) ?? message;
     } catch {
       // Keep the HTTP status when a proxy returns a non-JSON error page.
     }
@@ -254,12 +259,12 @@ export const api = {
     ),
   exportProject: (id: string, format: 'json' | 'yaml') =>
     requestText(`${API_PREFIX}/projects/${pathId(id)}/export?format=${format}`),
-  validateProject: (id: string, project?: ProjectDocument) =>
-    request<ValidationReport>(
-      `${API_PREFIX}/projects/${pathId(id)}/validate`,
-      decodeValidationReport,
-      { method: 'POST', ...(project && { body: JSON.stringify({ project }) }) },
-    ),
+  validateProject: async (id: string, project?: ProjectDocument, signal?: AbortSignal) => {
+    const result = await response(`${API_PREFIX}/projects/${pathId(id)}/validate`, {
+      method: 'POST', signal, ...(project && { body: JSON.stringify({ project }) }),
+    }, !!project);
+    return decodeValidationReport(await result.json());
+  },
   startJob: (projectId: string, project?: ProjectDocument) =>
     request<JobResponse>(`${API_PREFIX}/jobs`, decodeJobResponse, {
       method: 'POST',
@@ -271,7 +276,7 @@ export const api = {
       body: JSON.stringify({ project_id: projectId, project }),
     }),
   preview: (id: string, signal?: AbortSignal) => request<RunResponse>(
-    `${API_PREFIX}/previews/${pathId(id)}`, decodeRunResponse, { signal },
+    `${API_PREFIX}/previews/${pathId(id)}`, decodeRunResponse, { signal, cache: 'no-store' },
   ),
   cancelPreview: (id: string) => request<RunResponse>(
     `${API_PREFIX}/previews/${pathId(id)}`, decodeRunResponse, { method: 'DELETE' },
@@ -285,6 +290,9 @@ export const api = {
   ),
   jobOutputs: (id: string, signal?: AbortSignal) => request<JobOutputsResponse>(
     `${API_PREFIX}/jobs/${pathId(id)}/outputs`, decodeJobOutputsResponse, { signal, cache: 'no-store' },
+  ),
+  checkpointUsage: (id: string, signal?: AbortSignal) => request(
+    `${API_PREFIX}/jobs/${pathId(id)}/checkpoint-usage`, decodeCheckpointUsage, { signal, cache: 'no-store' },
   ),
   checkpointJob: (id: string) =>
     request<JobResponse>(

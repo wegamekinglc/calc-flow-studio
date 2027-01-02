@@ -15,7 +15,7 @@ export type Table = Models['TableOutputPreview'];
 export type Row = Table['rows'][number];
 export type Graph = ProjectDocument['graph'];
 export type Lab = 'data' | 'metric' | 'results';
-export type View = 'table' | 'chart' | 'lineage';
+export type View = 'table' | 'chart' | 'lineage' | 'compare';
 
 export const dateLabel = (date: string) => new Date(date).toLocaleString('zh-CN', { hour12: false });
 export const display = (value: unknown): string =>

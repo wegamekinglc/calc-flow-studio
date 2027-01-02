@@ -872,6 +872,15 @@ class JobResponse(RootModel[JobResponseVariant]):
         return self.root.status
 
 
+class CheckpointUsage(StrictModel):
+    """Latest quota check of the entire job working directory."""
+
+    status: Literal["pending", "available", "unavailable"]
+    sampled_at: datetime | None
+    used_bytes: str | None = Field(pattern=r"^(0|[1-9][0-9]*)$")
+    limit_bytes: str = Field(pattern=r"^[1-9][0-9]*$")
+
+
 class ResourceLimits(StrictModel):
     """Hard bounds for long-running continuous jobs."""
 

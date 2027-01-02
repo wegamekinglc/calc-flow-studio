@@ -219,6 +219,7 @@ const toolbarControls = (page: Page): MeasuredControl[] => [
     label: '校验',
     locator: page.getByRole('button', { name: '校验', exact: true }),
   },
+  { label: '仅校验草稿', locator: page.getByRole('button', { name: '仅校验草稿' }) },
   { label: '预览草稿', locator: page.getByRole('button', { name: '预览草稿' }) },
   {
     label: '运行批处理',
@@ -465,6 +466,46 @@ test('preserves floating point division when previewing and saving inline data',
     expect(await (await request.get(projectsUrl + '/' + id)).text()).toMatch(/"value":\s*3\.0/);
   } finally {
     await deleteWithLaunchToken(request, projectsUrl + '/' + id);
+  }
+});
+
+test('validates new and saved drafts without writes or execution', async ({ page, request }) => {
+  const original = await (await request.get(projectsUrl)).json();
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: '保存', exact: true })).toBeEnabled();
+  const fresh = page.getByRole('button', { name: '新建指标', exact: true });
+  const project = page.getByLabel('选择指标', { exact: true });
+  const writes: string[] = [];
+  page.on('request', (req) => {
+    if (req.method() !== 'GET' && req.url().includes('/api/')) writes.push(new URL(req.url()).pathname);
+  });
+  const validate = async () => {
+    writes.length = 0;
+    const result = page.waitForResponse((res) => res.url().endsWith('/validate'));
+    await page.getByRole('button', { name: '仅校验草稿' }).click();
+    const response = await result;
+    const { id } = response.request().postDataJSON().project;
+    await expect(page.locator('.lab-console').getByText('校验通过', { exact: true })).toBeVisible();
+    expect(writes).toEqual([`/api/v3/projects/${id}/validate`]);
+    return id;
+  };
+  await manage(page);
+  await fresh.click();
+  const id = await validate();
+  expect(await (await request.get(projectsUrl)).json()).toEqual(original);
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page.getByText('指标已保存')).toBeVisible();
+  try {
+    const expression = page.getByLabel('计算表达式');
+    await expression.fill('total = a * b');
+    expect(await validate()).toBe(id);
+    await manage(page);
+    await fresh.click();
+    await manage(page);
+    await project.selectOption(id);
+    await expect(expression).toHaveValue('total = a + b');
+  } finally {
+    await deleteWithLaunchToken(request, `${projectsUrl}/${id}`);
   }
 });
 

@@ -4,6 +4,7 @@ import {
   ChartLine,
   ChevronRight,
   GitBranch,
+  GitCompare,
   Layers,
   Workflow,
   Download,
@@ -17,6 +18,7 @@ import {
 import { api } from '../api/client';
 import { externalOutputs } from '../portNamesModel';
 import type { OutputPreview } from '../types';
+import { BatchComparison } from './BatchComparison';
 import { Chart } from './Chart';
 import { outputKey, outputName, projectName, statusName } from './labels';
 import { Rows, SearchBox, Group, CopyKey, exportRows } from './Common';
@@ -45,6 +47,7 @@ const views = [
   { key: 'table', title: '结果数据', Icon: Table2 },
   { key: 'chart', title: '时序图', Icon: ChartLine },
   { key: 'lineage', title: '数据血缘', Icon: GitBranch },
+  { key: 'compare', title: '按键对账', Icon: GitCompare },
 ] as const;
 const modes = { stream: '实时', batch: '批处理' };
 function projectGroup(run: ResultRun) {
@@ -182,7 +185,8 @@ export function ResultsLab(props: Props) {
           initialOutput={output}
           choose={choose}
           show={show}
-          view={view}
+          view={view === 'compare' && run.mode === 'stream' ? 'table' : view}
+          refresh={refresh}
           record={(status, keys) =>
             setHistory((prev) =>
               prev?.map((h) =>
@@ -221,6 +225,7 @@ function RunDetails({
   choose,
   show,
   view,
+  refresh,
   record,
 }: Props & {
   run: ResultRun;
@@ -229,6 +234,7 @@ function RunDetails({
   choose: (id: string, name: string) => void;
   show: (view: View) => void;
   view: View;
+  refresh: number;
   record: (status: string, keys: string[]) => void;
 }) {
   const [plan, setPlan] = useState<RunPlan>();
@@ -337,7 +343,7 @@ function RunDetails({
                 {paused ? '恢复跟随' : '暂停跟随'}
               </button>
             )}
-            {table?.kind === 'table' && view !== 'table' && (
+            {table?.kind === 'table' && view !== 'table' && view !== 'compare' && (
               <button className="btn" onClick={() => exportRows(name, table.schema, table.rows)}>
                 <Download />
                 导出 CSV
@@ -347,7 +353,7 @@ function RunDetails({
         </div>
         <div className="run-tabs spread">
           <div className="tabs">
-            {views.map(({ key, title, Icon }) => (
+            {views.filter(({ key }) => key !== 'compare' || !stream).map(({ key, title, Icon }) => (
               <button className={key === view ? 'on' : ''} key={key} onClick={() => show(key)}>
                 <Icon />
                 {title}
@@ -421,7 +427,7 @@ function RunDetails({
             </span>
           </div>
         )}
-        {pin && (
+        {pin && view !== 'compare' && (
           <div className="lab-pin">
             <Pin />
             <span className="lab-grow">
@@ -436,7 +442,13 @@ function RunDetails({
             </button>
           </div>
         )}
-        {view === 'lineage' ? (
+        {view === 'compare' ? (
+          error ? null : status === 'completed' && table?.kind === 'table' ? (
+            <BatchComparison key={refresh} run={run} history={history} output={name} />
+          ) : (
+            <p className="lab-empty">请选择已完成的批处理输出表。</p>
+          )
+        ) : view === 'lineage' ? (
           plan && (
             <Lineage
               key={name}

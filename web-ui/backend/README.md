@@ -56,10 +56,21 @@ returns bounded previews of committed Parquet file sink rows, keyed by output
 binding. Interactive API documentation is served at `/docs`; the old v2 run
 endpoints remain removed.
 
+`GET /api/v3/jobs/{job_id}/checkpoint-usage` reads the latest working
+directory quota sample for that job. It returns no paths and does no I/O
+on the directory. `limit_bytes` and available `used_bytes` are decimal
+strings. While `status` is `pending`, `sampled_at` and `used_bytes` are null.
+An `available` sample has a UTC timestamp and total bytes, including earlier
+runs in a shared directory. A failed directory check reports `unavailable`
+with the attempt time and null usage, and fails the job under the disk limit
+policy. The numeric limit is exceeded only when usage is strictly greater.
+
 `GET /api/v3/jobs/{job_id}/events` retains the latest 1,024 events per job.
 Reconnect with `Last-Event-ID` to resume after that event. A missing or
 expired cursor starts at the oldest retained event. IDs stay monotonic, so a
 gap identifies events that have expired. The input readings in the results
-list still use the last 60 events.
+list still use the last 60 events. Progress events omit the aggregate
+`watermark` when the Arrow timestamp is outside the datetime range.
+Per-side Join watermarks retain their signed decimal microseconds.
 
 Calc Flow Studio is licensed under Apache-2.0.

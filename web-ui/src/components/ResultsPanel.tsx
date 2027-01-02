@@ -2,6 +2,7 @@ import {statusName} from '../labs/labels';
 import type { JobEvent, JobResponse, ValidationReport } from '../types';
 import { isJobActive } from '../jobStatusModel';
 import type { JobHistory } from '../hooks/useJobEvents';
+import { CheckpointUsage } from './CheckpointUsage';
 import { EventTimeline } from './EventTimeline';
 import { JoinProgress } from './JoinProgress';
 import { StreamResults } from './StreamResults';
@@ -136,6 +137,7 @@ export function ResultsPanel({
           </article>
         </section>
       )}
+      {job && active && <CheckpointUsage key={`usage-${job.id}`} jobId={job.id} />}
       {history && history.jobId === job?.id && (
         <>
           <EventTimeline key={history.jobId} history={history} active={active} />

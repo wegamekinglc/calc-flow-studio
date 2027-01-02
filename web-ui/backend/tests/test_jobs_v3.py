@@ -10,6 +10,7 @@ from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
 
+import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from calc_flow import ProjectDocument
@@ -206,6 +207,7 @@ def test_openapi_exposes_only_project_v3_and_continuous_job_routes(
         "/api/v3/jobs",
         "/api/v3/jobs/{job_id}",
         "/api/v3/jobs/{job_id}/events",
+        "/api/v3/jobs/{job_id}/checkpoint-usage",
         "/api/v3/jobs/{job_id}/checkpoint",
         "/api/v3/jobs/{job_id}/shutdown",
         "/api/v3/jobs/{job_id}/cancel",
@@ -244,6 +246,51 @@ def test_start_job_reports_default_graph_and_missing_input_before_worker_spawn(
             "sources[0].options.path",
         }
         assert manager.list_jobs() == ()
+
+
+def test_extreme_parquet_watermark_preserves_progress_and_terminal_sse(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "events.parquet"
+    pq.write_table(
+        pa.table(
+            {
+                "value": [5],
+                "ts": pa.array([2**63 - 1], type=pa.timestamp("us", tz="UTC")),
+            }
+        ),
+        path,
+    )
+    project = _stream_project(tmp_path)
+    project["sources"][0].update(
+        format={"name": "parquet", "version": "1"},
+        options={"path": str(path), "format": "parquet"},
+        schema=[
+            {"name": "value", "data_type": "int64", "nullable": True},
+            {"name": "ts", "data_type": "timestamp[us, UTC]", "nullable": True},
+        ],
+        watermark={"policy": "bounded_out_of_orderness", "column": "ts", "delay_ms": 1},
+    )
+    manager = RunManager(use_processes=False, checkpoint_directory=tmp_path / "jobs")
+    app = create_app(project_directory=tmp_path / "projects", run_manager=manager)
+    with TestClient(app) as client:
+        started = client.post(
+            "/api/v3/jobs", json={"project_id": project["id"], "project": project}
+        )
+        assert started.status_code == 202, started.text
+        job_id = started.json()["id"]
+        _wait_for_status(manager, job_id, RunStatus.COMPLETED)
+        stream = client.get(f"/api/v3/jobs/{job_id}/events")
+        events = [
+            RunEvent.model_validate_json(line.removeprefix("data: "))
+            for line in stream.text.splitlines()
+            if line.startswith("data: ")
+        ]
+        progress = [event for event in events if event.type == "progress"][-1]
+        assert progress.throughput_rows == 1
+        assert progress.watermark is None
+        assert events[-1].type == "terminal"
+        assert events[-1].state == "completed"
 
 
 def test_snapshot_sql_project_round_trip_and_native_job(tmp_path: Path) -> None:
@@ -624,6 +671,11 @@ def test_concurrency_limit_is_enforced_before_starting_another_job(
     _wait_for_status(manager, first.id, RunStatus.CANCELLED)
 
 
+def test_missing_checkpoint_root_is_not_an_empty_sample(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError):
+        run_manager_module._directory_size(tmp_path / "removed")
+
+
 def test_checkpoint_directory_size_skips_file_removed_after_enumeration(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -672,6 +724,69 @@ def test_checkpoint_directory_size_skips_file_removed_after_enumeration(
     assert not temporary.exists()
 
 
+@pytest.mark.parametrize("amount", [0, 16_000_000, 16_000_001, 20_000_001, None])
+def test_checkpoint_usage_reuses_job_sample_without_reading_files_on_request(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    amount: int | None,
+) -> None:
+    limit = 20_000_001
+    scanning, release = Event(), Event()
+    scans = []
+
+    def measure(path: Path) -> int:
+        scans.append(path)
+        scanning.set()
+        assert release.wait(3)
+        if amount is None:
+            raise PermissionError(str(path))
+        return amount
+
+    def finish(_project: str, _commands: object, output: object) -> None:
+        output.put({"kind": "terminal", "state": "completed"})
+
+    monkeypatch.setattr(run_manager_module, "_directory_size", measure)
+    monkeypatch.setattr(run_manager_module, "_execute_continuous_worker", finish)
+    manager = RunManager(
+        use_processes=False,
+        checkpoint_directory=tmp_path / "jobs",
+        resource_limits=ResourceLimits(max_checkpoint_disk_bytes=limit),
+    )
+    app = create_app(project_directory=tmp_path / "projects", run_manager=manager)
+    with TestClient(app) as client:
+        job = manager.submit_job(
+            ProjectDocument.model_validate(_stream_project(tmp_path))
+        )
+        url = f"/api/v3/jobs/{job.id}/checkpoint-usage"
+        try:
+            assert scanning.wait(3)
+            assert client.get(url).json() == {
+                "status": "pending",
+                "sampled_at": None,
+                "used_bytes": None,
+                "limit_bytes": str(limit),
+            }
+        finally:
+            release.set()
+        expected = RunStatus.COMPLETED if amount is not None else RunStatus.FAILED
+        _wait_for_status(manager, job.id, expected)
+        response = client.get(url)
+        assert response.headers["cache-control"] == "no-store"
+        sample = response.json()
+        assert sample.pop("sampled_at").endswith("Z")
+        assert sample == {
+            "status": "available" if amount is not None else "unavailable",
+            "used_bytes": str(amount) if amount is not None else None,
+            "limit_bytes": str(limit),
+        }
+        assert len(scans) == 1
+        if amount is None:
+            assert (
+                manager.get_job(job.id).root.error
+                == "job_limit_exceeded: max_checkpoint_disk_bytes"
+            )
+
+
 def test_checkpoint_disk_limit_becomes_a_typed_terminal_failure(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -704,6 +819,7 @@ def test_checkpoint_disk_limit_becomes_a_typed_terminal_failure(
 
     assert failed["error_code"] == "job_limit_exceeded"
     assert failed["error"] == "job_limit_exceeded: max_checkpoint_disk_bytes"
+    assert manager.get_checkpoint_usage(started.id).used_bytes == str(limit + 1)
 
 
 def test_worker_death_without_terminal_event_is_a_typed_failure(
@@ -781,6 +897,7 @@ def test_missing_job_operations_return_not_found(tmp_path: Path) -> None:
         responses = (
             client.get("/api/v3/jobs/missing"),
             client.get("/api/v3/jobs/missing/events"),
+            client.get("/api/v3/jobs/missing/checkpoint-usage"),
             client.post("/api/v3/jobs/missing/checkpoint"),
             client.post("/api/v3/jobs/missing/shutdown"),
             client.post("/api/v3/jobs/missing/cancel"),
@@ -907,6 +1024,7 @@ def test_missing_preview_and_job_routes_document_json_errors(tmp_path):
             ("get", "previews/{preview_id}"),
             ("delete", "previews/{preview_id}"),
             ("get", "jobs/{job_id}/events"),
+            ("get", "jobs/{job_id}/checkpoint-usage"),
             ("post", "jobs/{job_id}/checkpoint"),
             ("post", "jobs/{job_id}/shutdown"),
             ("post", "jobs/{job_id}/cancel"),

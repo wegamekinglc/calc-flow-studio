@@ -38,6 +38,50 @@ afterEach(() => {
 });
 
 describe('ResultsPanel', () => {
+  it('warns at exactly 80%, expires a stalled sample and cancels work on switch, stop and unmount', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(api, 'jobOutputs').mockResolvedValue({ outputs: {} });
+    const sample = {
+      status: 'available' as const, sampled_at: new Date().toISOString(),
+      used_bytes: '9007199254740992', limit_bytes: '11258999068426240',
+    };
+    const read = vi.spyOn(api, 'checkpointUsage')
+      .mockResolvedValueOnce({ ...sample, used_bytes: '9007199254740991' })
+      .mockResolvedValueOnce(sample)
+      .mockImplementationOnce(() => new Promise(() => {}))
+      .mockResolvedValue({ status: 'pending', used_bytes: null, limit_bytes: '100', sampled_at: null });
+    const props = {
+      validation: null, progress, busy: false,
+      onCheckpoint: vi.fn(), onShutdown: vi.fn(), onCancel: vi.fn(),
+    };
+    const { rerender, unmount } = render(<ResultsPanel {...props} job={runningJob} />);
+    const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    await advance(0);
+    expect(screen.getByText(/79.9%/)).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+    await advance(5000);
+    expect(screen.getByRole('alert')).toHaveTextContent('已达上限的 80%');
+    await advance(10000);
+    expect(screen.getByText(/用量样本已过期/)).toBeVisible();
+    expect(read).toHaveBeenCalledTimes(3);
+    rerender(<ResultsPanel {...props} job={{ ...runningJob, id: 'second' }} />);
+    expect(read.mock.calls[2]?.[1]?.aborted).toBe(true);
+    await advance(0);
+    expect(screen.getByText(/等待目录采样/)).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+    rerender(<ResultsPanel {...props} job={{ ...runningJob, id: 'second', status: 'completed',
+      finished_at: '2026-01-01T00:00:09Z' }} />);
+    expect(read.mock.calls[3]?.[1]?.aborted).toBe(true);
+    await advance(6000);
+    expect(read).toHaveBeenCalledTimes(4);
+    rerender(<ResultsPanel {...props} job={runningJob} />);
+    await advance(0);
+    unmount();
+    expect(read.mock.calls[4]?.[1]?.aborted).toBe(true);
+    await advance(6000);
+    expect(read).toHaveBeenCalledTimes(5);
+  });
+
   it('renders continuous progress and all lifecycle controls', () => {
     const onCheckpoint = vi.fn();
     const onShutdown = vi.fn();

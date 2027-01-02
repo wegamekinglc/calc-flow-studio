@@ -145,3 +145,39 @@ it.each([true, false])('keeps the selected stream output while only another has 
   expect(screen.queryByText('first row')).toBeNull();
   expect(screen.getByText(arrives ? 'second row' : '当前运行没有可预览的输出。')).toBeVisible();
 });
+
+it('only compares completed batches from this project and refuses an expired baseline', async () => {
+  const current = {
+    id: 'current', project_id: 'market_value_one', name: 'Strategy market value · one',
+    mode: 'batch' as const, status: 'completed', outputs: ['out'],
+    created_at: '2026-01-02', readings: [], input_signature: null,
+  };
+  vi.spyOn(api, 'resultRuns').mockResolvedValue([
+    current, { ...current, id: 'baseline' }, { ...current, id: 'trial', project_id: 'market_value_two' },
+    { ...current, id: 'other', outputs: ['different'] }, { ...current, id: 'stream', mode: 'stream' },
+    { ...current, id: 'running', status: 'running' },
+  ]);
+  vi.spyOn(api, 'sources').mockResolvedValue([]);
+  vi.spyOn(api, 'resultPlan').mockResolvedValue({ name: 'one', graph: blankProject().graph, inputs: [] });
+  vi.spyOn(api, 'preview').mockImplementation(async (id) => {
+    if (id === 'baseline') throw new Error('记录已过期');
+    return {
+      id, project_id: current.project_id, status: 'completed', created_at: 'start',
+      started_at: 'start', finished_at: 'end', error: null,
+      result: { outputs: { out: {
+        kind: 'table', total_rows: 1, truncated: false, metadata: {}, rows: [{ id: 'A', amount: 1 }],
+        schema: [{ name: 'id', type: 'string', nullable: false }, { name: 'amount', type: 'int64', nullable: false }],
+      } }, metadata: {}, node_timings: {}, datafusion_metrics: [] },
+    };
+  });
+  await act(async () => {
+    render(<ResultsLab initial={current.id} initialOutput="out" currentProject={current.project_id}
+      onLocate={vi.fn()} onSource={vi.fn()} />);
+  });
+  fireEvent.click(screen.getByRole('button', { name: '按键对账' }));
+  const selector = screen.getByLabelText('基准批次') as HTMLSelectElement;
+  expect(Array.from(selector.options, (option) => option.value)).toEqual(['', 'baseline']);
+  fireEvent.change(selector, { target: { value: 'baseline' } });
+  expect(await screen.findByRole('alert')).toHaveTextContent('记录已过期');
+  expect(screen.queryByText(/结果一致/)).toBeNull();
+});

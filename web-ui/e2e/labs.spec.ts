@@ -382,3 +382,69 @@ test('runs the bundled Parquet stream and opens the full example from its lineag
     await deleteWithLaunchToken(page.request, apiUrl + '/projects/' + id);
   }
 });
+
+test('reconciles saved and same-ID draft outputs and drops a pending comparison on batch switch', async ({
+  page, request,
+}) => {
+  const id = 'compare_' + Date.now();
+  const project = {
+    id, format_version: 3, name: '订单核对', runtime: { mode: 'batch', options: {} },
+    graph: { name: 'orders', nodes: [{
+      id: 'orders', operator: { kind: 'sql', query: 'SELECT id, amount FROM input', aliases: ['input'] },
+    }] },
+    data_sources: [{ id: 'orders', input: 'input', format: 'inline_json',
+      data: [{ id: 'A', amount: 3 }, { id: 'B', amount: 5 }] }],
+  };
+  const created = await postWithLaunchToken(request, apiUrl + '/projects', { data: project });
+  expect(created.status()).toBe(201);
+  try {
+    const submit = async (draft?: typeof project) => {
+      const response = await postWithLaunchToken(request, apiUrl + '/previews', {
+        data: { project_id: id, project: draft },
+      });
+      expect(response.status()).toBe(202);
+      const { id: runId } = await response.json();
+      await expect.poll(async () => (await (await request.get(apiUrl + '/previews/' + runId)).json()).status,
+        { timeout: 15_000 }).toBe('completed');
+      return runId as string;
+    };
+    const saved = await submit();
+    const draft = await submit({
+      ...project, data_sources: [{ ...project.data_sources[0]!,
+        data: [{ id: 'C', amount: 7 }, { id: 'A', amount: 4 }] }],
+    });
+    await page.goto('/');
+    await lab(page, '输出');
+    const current = page.getByLabel('运行批次');
+    await current.selectOption(draft);
+    await button(page, '按键对账').click();
+    const baseline = page.getByLabel('基准批次');
+    await baseline.selectOption(saved);
+    await expect(page.getByLabel('业务键列')).toHaveValue('id');
+    await expect(page.getByLabel('整数值列')).toHaveValue('amount');
+    const differences = page.getByRole('table', { name: '对账差异' });
+    await expect(differences.getByRole('row').filter({ hasText: '差额' }).last()).toContainText('+1');
+    await expect(differences.getByRole('row').filter({ hasText: '缺失' })).toContainText('B');
+    await expect(differences.getByRole('row').filter({ hasText: '新增' })).toContainText('C');
+
+    await baseline.selectOption('');
+    const url = '**/api/v3/previews/' + saved;
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    await page.route(url, async (route) => {
+      const response = await route.fetch();
+      await pending;
+      await route.fulfill({ response });
+    }, { times: 1 });
+    const started = page.waitForRequest(url);
+    await baseline.selectOption(saved);
+    await started;
+    await current.selectOption(saved);
+    release();
+    await baseline.selectOption(draft);
+    await expect(differences.getByRole('cell', { name: '-1', exact: true })).toBeVisible();
+    await expect(differences.getByRole('cell', { name: '+1', exact: true })).toHaveCount(0);
+  } finally {
+    await deleteWithLaunchToken(request, apiUrl + '/projects/' + id);
+  }
+});
