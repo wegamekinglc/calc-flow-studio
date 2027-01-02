@@ -303,6 +303,12 @@ test.describe('stream Join studio workflow', () => {
     await expect(joinNode).toBeVisible({ timeout: 10_000 });
     await joinNode.click();
     await inspector.getByLabel('左侧事件时间列').fill('missing_at');
+    await page.getByRole('button', { name: '仅校验草稿' }).click();
+    const dock = page.locator('.lab-console');
+    await expect(dock).toContainText('left_event_time');
+    await page.locator('.react-flow__node').filter({ hasText: 'agg' }).first().click();
+    await dock.getByRole('button', { name: '定位 match' }).click();
+    await expect(inspector.getByLabel('左侧事件时间列')).toHaveValue('missing_at');
     await page.getByRole('button', { name: '校验', exact: true }).click();
     await expect(page.getByRole('status')).toContainText('stored document is invalid');
     await expect(page.getByRole('status')).toContainText('left_event_time');
@@ -455,6 +461,12 @@ test.describe('stream Join studio workflow', () => {
       }),
     );
     await page.route('**/api/v3/jobs/*/outputs', (route) => route.fulfill({ json: { outputs: {} } }));
+    await page.route('**/api/v3/jobs/first/checkpoint-usage', (route) => route.fulfill({
+      json: {
+        status: 'available', sampled_at: new Date(Date.now() - 60_000).toISOString(),
+        used_bytes: '80000000', limit_bytes: '100000000',
+      },
+    }));
     await page.route('**/api/v3/jobs/first', (route) => route.fulfill({ json: finish ? completed : job }));
     await page.route('**/api/v3/jobs/second', (route) => route.fulfill({ json: { ...completed, id: 'second' } }));
     await page.route('**/api/v3/jobs/second/events', (route) => route.fulfill({
@@ -482,6 +494,7 @@ test.describe('stream Join studio workflow', () => {
       };
       const sequence = streams === 1 ? 2 : 7;
       const event = {
+        ...(sequence === 2 && { watermark: '2026-01-01T00:00:02Z' }),
         type: 'progress',
         sequence,
         timestamp: `2026-01-01T00:00:0${sequence}Z`,
@@ -511,9 +524,13 @@ test.describe('stream Join studio workflow', () => {
     await monitor(page);
     const comparison = page.getByRole('region', { name: '关联进度' });
     await expect(comparison.getByText(/样本已过期/)).toBeVisible();
+    const usage = page.getByRole('region', { name: '检查点工作目录总量' });
+    await expect(usage).toContainText('已达上限的 80%');
+    await expect(usage).toContainText('用量样本已过期');
     await expect(comparison.getByText('+1', { exact: true })).toBeVisible();
     await expect(comparison.getByText('9007199254740993')).toHaveCount(4);
     await expect(comparison).toContainText('两次采样间存在事件断档');
+    await expect(page.locator('.metric-card').filter({ hasText: '聚合事件时间' }).locator('strong')).toHaveText('—');
     const timeline = page.getByRole('region', { name: '事件时间线' });
     await expect(timeline).toContainText('从序号 2 开始观察');
     await expect(timeline.getByText(/未观察到序号/)).toHaveText('未观察到序号 3–6');
@@ -530,6 +547,7 @@ test.describe('stream Join studio workflow', () => {
     await monitor(page);
     await expect(page.getByRole('region', { name: '流处理任务指标' })).toContainText('second');
     await expect(comparison).toHaveCount(0);
+    await expect(usage).toHaveCount(0);
     await expect(timeline).toContainText('从序号 60 开始观察');
     await expect(timeline.getByRole('cell', { name: '终态' })).toBeVisible();
     await expect(timeline).not.toContainText('未观察到序号');

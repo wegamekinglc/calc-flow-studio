@@ -16,7 +16,7 @@ import {
   Table2,
   X,
 } from 'lucide-react';
-import type { ProjectDocument, RunResponse, JobResponse, ValidationReport } from '../types';
+import type { ProjectDocument, RunResponse, JobResponse, ValidationIssue, ValidationReport } from '../types';
 import { externalOutputs } from '../portNamesModel';
 import { FieldType } from './Common';
 import { outputKey, outputName, statusName } from './labels';
@@ -175,11 +175,25 @@ export function MetricSide({
   );
 }
 
+function issueNode(issue: ValidationIssue, ids: readonly string[] | undefined) {
+  if (!ids) return;
+  // A native stream compile error may put its path in the project diagnostic.
+  const path = issue.path === 'project' && issue.code === 'stream_compile'
+    ? /^stored document is invalid: (graph\.nodes\[\d+\]\S*) \[\w+\]:/.exec(issue.message)?.[1]
+    : issue.path;
+  const index = /^(?:project\.)?graph\.nodes\[(0|[1-9]\d*)\](?:\.|$)/.exec(path ?? '')?.[1];
+  const id = index === undefined ? undefined : ids[Number(index)];
+  if (id && ids.indexOf(id) === ids.lastIndexOf(id)) return id;
+}
+
 export type DockTab = 'output' | 'validation' | 'monitor';
 export function OutputDock({
   tab,
   select,
   report,
+  nodeIds,
+  outdated,
+  locate,
   project,
   run,
   open,
@@ -188,12 +202,16 @@ export function OutputDock({
   tab: DockTab;
   select: (tab: DockTab) => void;
   report: ValidationReport | null;
+  nodeIds?: readonly string[];
+  outdated: boolean;
+  locate?: (id: string) => void;
   project: ProjectDocument;
   run: RunResponse | JobResponse | null;
   open: (name: string) => void;
   children: ReactNode;
 }) {
-  const [fold, setFold] = useState(false);
+  const [folded, setFolded] = useState<{ report: ValidationReport | null }>();
+  const fold = folded !== undefined && (tab !== 'validation' || folded.report === report);
   const table = run && 'result' in run ? run.result?.outputs : undefined;
   const names = table ? Object.keys(table) : externalOutputs(project.graph).map((o) => o.binding);
   const tabs = [
@@ -211,7 +229,7 @@ export function OutputDock({
               className={tab === key ? 'on' : ''}
               onClick={() => {
                 select(key);
-                setFold(false);
+                setFolded(undefined);
               }}
             >
               {label}
@@ -224,7 +242,7 @@ export function OutputDock({
         </div>
         <button
           className="row muted sm"
-          onClick={() => setFold(!fold)}
+          onClick={() => setFolded(fold ? undefined : { report })}
           aria-label={fold ? '展开输出' : '收起输出'}
         >
           {tab !== 'monitor' && <span>{run ? statusName(run.status) : '尚未运行'}</span>}
@@ -261,16 +279,24 @@ export function OutputDock({
           )}
           {tab === 'validation' && (
             <div className="pad">
+              {outdated && <p className="muted">草稿已修改，请重新校验。</p>}
               {!report ? (
                 <p className="muted">点击上方「校验」检查计算逻辑。</p>
               ) : report.valid ? (
                 <p className="mint">校验通过</p>
               ) : (
-                report.issues.map((issue, i) => (
-                  <p key={i} className="error">
-                    {issue.path} · {issue.message}
-                  </p>
-                ))
+                report.issues.map((issue, i) => {
+                  const id = issueNode(issue, nodeIds);
+                  return (
+                    <p key={i} className="error">
+                      <span>{issue.path} · {issue.message}</span>
+                      {id && (
+                        <button className="bare mint" disabled={outdated || !locate}
+                          onClick={() => locate?.(id)}>定位 {id}</button>
+                      )}
+                    </p>
+                  );
+                })
               )}
             </div>
           )}

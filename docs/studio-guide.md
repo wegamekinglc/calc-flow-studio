@@ -126,6 +126,15 @@ input identifiers, so editing the draft leaves earlier results unchanged.
   column. **无法比较** indicates that an exact integer cannot be established.
   Pinning pauses live updates. **恢复跟随** and changing groups clear the
   comparison.
+* **按键对账** compares two completed batch runs with the same project ID and
+  output name. Pick the current **运行批次**, a **基准批次**, a string or integer
+  **业务键列**, and a separate **整数值列**. Both columns must have matching
+  names and Arrow types. Studio reads both snapshots again without rerunning
+  the project. It ignores table filters and row order, lists added and missing
+  keys, and subtracts baseline values from current values using exact integers.
+  Duplicate keys show counts only. **结果一致** applies to the selected columns.
+  Expired or truncated results, row count mismatches, empty keys, null amounts,
+  and integers of uncertain precision prevent a match.
 * **数据血缘** follows the selected output upstream. Click a node to inspect
   the submitted expression or operator. Highlighted columns are inferred
   for simple projections and expressions. Complex operators show graph-level
@@ -155,6 +164,13 @@ In **运行配置**, on a batch input card, **编辑数据** opens a draft edito
 valid input; **取消**, Escape, or closing the dialog discards the draft.
 Confirming a card does not save the entire project. See the
 [Studio application guide](../web-ui/README.md#edit-data-sources) for controls.
+
+On the SQL canvas, choose **仅校验草稿** to check the confirmed batch or
+stream graph without saving, previewing, or starting a job. Wait for file
+imports to finish first. Open **校验信息** and choose **定位** beside a
+recognized node path to inspect that node. Edit the graph or inputs and
+validate again to refresh the links. This action does not build Python code
+or check local input paths needed at job start.
 
 In **批处理** mode, select **运行批处理** to save the confirmed inputs and execute
 the calculation. **运行预览** shows each output's schema, row count,
@@ -365,6 +381,14 @@ watermark policy, delivery requirements, and managed state settings described
 in the [connector guide](https://github.com/wegamekinglc/calc-flow/blob/main/docs/connectors/README.md). The Job observatory starts the job,
 shows status, results, and bounded metrics, and resumes event observation after
 a connection interruption.
+
+While **任务监控** is open for an active job, **检查点工作目录总量**
+refreshes about every five seconds. It includes historical files in the
+project directory. The strategy replay uses a separate directory per run.
+Studio marks samples stale after 15 seconds or a failed refresh. A warning
+appears at 80% of the byte limit (512 MiB by default). It leaves the job
+and its files untouched. You can request a graceful stop. A sudden increase
+can exceed the hard limit and fail the job before the next refresh.
 
 Use **创建检查点** to request a durable epoch and **平稳停止** to drain
 accepted work. **取消任务** appears in the toolbar while the job is active

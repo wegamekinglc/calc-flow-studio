@@ -905,6 +905,67 @@ openManagement();
     expect(at(loadedProject.graph.edges, 1).target_port).toBe('right');
   });
 
+  it('locates draft issues by submitted node order and disables old targets after an edit', async () => {
+    const project = blankProject();
+    const node = at(project.graph.nodes);
+    project.graph.nodes = [{ ...node, id: 'z_last' }, { ...node, id: 'a_first' }];
+    const { save } = stubProjectSaving([project], () => response({}));
+    const validate = vi.spyOn(api, 'validateProject').mockResolvedValue({
+      kind: 'invalid', valid: false, fingerprint: null,
+      issues: [
+        { code: 'bad', path: 'project.graph.nodes[1].operator.spec', message: 'bad node' },
+        { code: 'bad', path: 'graph.nodes[5]', message: 'missing node' },
+        { code: 'bad', path: 'graph.nodes[0]suffix', message: 'unknown path' },
+      ],
+    });
+    render(<App />);
+    await waitForStudio();
+    fireEvent.click(screen.getByRole('button', { name: '流处理' }));
+    fireEvent.click(screen.getByRole('button', { name: '仅校验草稿' }));
+    const locate = await screen.findByRole('button', { name: '定位 a_first' });
+    const [id, draft] = at(validate.mock.calls);
+    expect(id).toBe(project.id);
+    expect(draft).toMatchObject({ id, runtime: { mode: 'stream' }, data_sources: [] });
+    expect(save).not.toHaveBeenCalled();
+    expect(screen.getByText('graph.nodes[5] · missing node')).toBeVisible();
+    expect(screen.getByText('graph.nodes[0]suffix · unknown path')).toBeVisible();
+    expect(screen.queryByRole('button', { name: '定位 z_last' })).toBeNull();
+    // A normalized save may reorder the canvas without a user edit.
+    save.mockReturnValueOnce(response({
+      ...draft, graph: { ...project.graph, nodes: [...project.graph.nodes].reverse() },
+    }));
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    await screen.findByText('指标已保存');
+    expect(locate).toBeEnabled();
+    fireEvent.click(locate);
+    expect(screen.getByLabelText('节点名称')).toHaveValue('a_first');
+    fireEvent.click(screen.getByRole('button', { name: '删除节点' }));
+    expect(screen.getByRole('button', { name: '定位 a_first' })).toBeDisabled();
+  });
+
+  it('ignores late validation of confirmed inputs after an editor change', async () => {
+    stubProjectSaving([], () => response({}));
+    let resolve!: (value: Awaited<ReturnType<typeof api.validateProject>>) => void;
+    const validate = vi.spyOn(api, 'validateProject').mockImplementation(() =>
+      new Promise((done) => { resolve = done; }));
+    render(<App />);
+    await waitForStudio();
+    openSettings();
+    commitDataSourceText('sample', '[{"a":4,"b":5}]');
+    closeSettings();
+    fireEvent.click(screen.getByRole('button', { name: '仅校验草稿' }));
+    const [id, draft, signal] = at(validate.mock.calls);
+    expect(draft?.id).toBe(id);
+    expect(draft?.data_sources[0]?.data).toEqual([{ a: 4, b: 5 }]);
+    fireEvent.change(screen.getByLabelText('计算表达式'), { target: { value: 'total = a * b' } });
+    expect(signal?.aborted).toBe(true);
+    await act(async () => resolve({ kind: 'invalid', valid: false, fingerprint: null,
+      issues: [{ path: 'graph.nodes[0]', code: 'bad', message: 'late issue' }] }));
+    fireEvent.click(screen.getByRole('button', { name: '校验信息' }));
+    expect(screen.queryByText(/late issue/)).toBeNull();
+    expect(screen.queryByText('校验失败')).toBeNull();
+  });
+
   it('creates an unsaved draft before validating it', async () => {
     const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input);
@@ -1468,6 +1529,7 @@ openManagement();
     fireEvent.change(fileInput);
     expect(save).toBeDisabled();
     expect(screen.getByRole('button', { name: '预览草稿' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '仅校验草稿' })).toBeDisabled();
     expect(screen.getByRole('button', { name: '编辑数据源 left' }))
       .toBeDisabled();
     fireEvent.click(save);

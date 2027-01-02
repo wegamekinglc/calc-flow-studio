@@ -592,3 +592,12 @@ button.danger-button{background:#2a1e24;border-color:#56313c;padding:9px}
 .sample-guide .fill{flex:1 1 310px}
 .sample-guide button{color:var(--mint);background:#1b3431;border-color:#31534c}
 @media(max-width:600px){.sample-guide{padding:12px;gap:8px}.sample-guide>.lucide{display:none}.sample-guide .fill{flex-basis:100%}}
+
+.checkpoint-usage{display:grid;gap:5px;font-size:13px;overflow-wrap:anywhere}
+.checkpoint-usage small{color:var(--muted)}
+.comparison-fields{flex-wrap:wrap;margin:16px 0}
+.comparison-fields select{max-width:min(280px,55vw)}
+@media(max-width:720px){
+  .resultpage .run-tabs .tabs{gap:12px}
+  .resultpage .run-tabs .tabs svg{display:none}
+}

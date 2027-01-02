@@ -593,6 +593,26 @@ const outputPreviewAt = (
   });
 };
 
+export function decodeCheckpointUsage(value: unknown): components['schemas']['CheckpointUsage'] {
+  const sample = objectAt(value, 'checkpoint usage');
+  exactKeys(sample, ['status', 'sampled_at', 'used_bytes', 'limit_bytes'], 'checkpoint usage');
+  const status = literalAt(sample.status, ['pending', 'available', 'unavailable'], 'usage.status');
+  if (!/^[1-9][0-9]*$/.test(stringAt(sample.limit_bytes, 'usage.limit_bytes'))) {
+    fail('usage.limit_bytes', 'expected a positive decimal integer');
+  }
+  if (status === 'available') {
+    if (!/^(0|[1-9][0-9]*)$/.test(stringAt(sample.used_bytes, 'usage.used_bytes'))) {
+      fail('usage.used_bytes', 'expected a non-negative decimal integer');
+    }
+  } else if (sample.used_bytes !== null) fail('usage.used_bytes', 'expected null');
+  if (status === 'pending') {
+    if (sample.sampled_at !== null) fail('usage.sampled_at', 'expected null');
+  } else if (!Number.isFinite(Date.parse(stringAt(sample.sampled_at, 'usage.sampled_at')))) {
+    fail('usage.sampled_at', 'invalid sample time');
+  }
+  return value as components['schemas']['CheckpointUsage'];
+}
+
 export const decodeJobOutputsResponse = (value: unknown): JobOutputsResponse => {
   const response = objectAt(value, 'job outputs');
   exactKeys(response, ['outputs'], 'job outputs');

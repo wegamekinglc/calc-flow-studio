@@ -38,6 +38,7 @@ from calc_flow_studio.market_value_example import market_value_example
 from calc_flow_studio.market_value_python import market_value_python_source
 from calc_flow_studio.models import (
     CapabilitiesResponse,
+    CheckpointUsage,
     HttpErrorResponse,
     JobCreateRequest,
     JobOutputsResponse,
@@ -147,6 +148,8 @@ class RunManagerProtocol(Protocol):
     def get_market_value_comparison(self, job_id: str) -> MarketValueComparison: ...
 
     def get_job(self, job_id: str) -> JobResponse: ...
+
+    def get_checkpoint_usage(self, job_id: str) -> CheckpointUsage: ...
 
     def get_job_outputs(self, job_id: str) -> dict[str, TableOutputPreview]: ...
 
@@ -724,6 +727,19 @@ def register_job_routes(
             return await run_in_threadpool(run_manager.get_job, job_id)
         except KeyError as error:
             raise http_error(status.HTTP_404_NOT_FOUND, str(error)) from error
+
+    @app.get(
+        f"{API_PREFIX}/jobs/{{job_id}}/checkpoint-usage",
+        response_model=CheckpointUsage,
+        responses=job_not_found,
+    )
+    async def get_checkpoint_usage(job_id: str, response: Response) -> CheckpointUsage:
+        try:
+            usage = await run_in_threadpool(run_manager.get_checkpoint_usage, job_id)
+        except KeyError as error:
+            raise http_error(status.HTTP_404_NOT_FOUND, str(error)) from error
+        response.headers["Cache-Control"] = "no-store"
+        return usage
 
     @app.get(
         f"{API_PREFIX}/jobs/{{job_id}}/outputs",

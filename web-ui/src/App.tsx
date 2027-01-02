@@ -325,14 +325,23 @@ export default function App() {
   const [nodeMeasurements, setNodeMeasurements] = useState<ReadonlyMap<string, NodeMeasurement>>(
     () => new Map(),
   );
-  const [validation, setValidation] = useState<ValidationReport | null>(null);
+  const [checked, setValidation] = useState<{
+    report: ValidationReport;
+    draft?: { nodeIds: string[]; revision: number };
+  } | null>(null);
+  const draftRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => draftRequest.current?.abort(), []);
   const [job, setJob] = useState<JobResponse | null>(null);
   const [cancellingJobId, setCancellingJobId] = useState<string | null>(null);
   const [batchRun, setBatchRun] = useState<BatchRun | null>(null);
   const preview = batchRun?.preview ?? null;
   // Saving or validating unchanged inputs creates new objects without an editor change.
   const [revision, incrementRevision] = useReducer((value: number) => value + 1, 0);
+  const outdated = checked?.draft !== undefined && checked.draft.revision !== revision;
+  const validation = outdated ? null : checked?.report ?? null;
   const noteEdit = useCallback(() => {
+    draftRequest.current?.abort();
+    setValidation((previous) => previous?.draft && !previous.report.valid ? previous : null);
     incrementRevision();
     setDirty(true);
   }, []);
@@ -369,6 +378,7 @@ export default function App() {
 
   const replaceEditableProject = useCallback(
     (next: EditableProject, isPersisted: boolean, language: AuthoringLanguage = 'sql') => {
+      draftRequest.current?.abort();
       if (projectRef.current.id !== next.id) {
         setNodeMeasurements(new Map());
         setJobRecoveryFailed(false);
@@ -482,7 +492,6 @@ export default function App() {
       if (next.runtime.mode !== projectRef.current.runtime.mode) resetSourceDrafts(next.data_sources);
       projectRef.current = next;
       setProject(next);
-      setValidation(null);
     },
     [noteEdit, resetSourceDrafts],
   );
@@ -492,7 +501,12 @@ export default function App() {
   }, []);
 
   const handleJobEvent = useCallback((event: JobEvent) => {
-    setProgress((current) => ({ ...current, ...event }));
+    // Missing aggregate time on a new progress sample supersedes the old reading.
+    setProgress((current) => ({
+      ...current,
+      ...event,
+      ...(event.type === 'progress' && { watermark: event.watermark }),
+    }));
   }, []);
 
   const handleJobError = useCallback((error: Error) => {
@@ -654,12 +668,9 @@ export default function App() {
     return { id: (await persistProject(executable, 'execute')).id };
   };
 
-  const prepareProject = (): EditableProject | null => {
+  const confirmedProject = (): EditableProject | null => {
     if (projectRef.current.runtime.mode === 'stream') {
-      const prepared = { ...projectRef.current, data_sources: [] };
-      projectRef.current = prepared;
-      setProject(prepared);
-      return prepared;
+      return { ...projectRef.current, data_sources: [] };
     }
     if (pendingFileReadKeyCountsRef.current.size > 0) {
       setMessage('数据源文件仍在加载');
@@ -671,10 +682,12 @@ export default function App() {
       setMessage(materialized.message);
       return null;
     }
-    const prepared = {
-      ...projectRef.current,
-      data_sources: materialized.sources,
-    };
+    return { ...projectRef.current, data_sources: materialized.sources };
+  };
+
+  const prepareProject = (): EditableProject | null => {
+    const prepared = confirmedProject();
+    if (!prepared) return null;
     projectRef.current = prepared;
     setProject(prepared);
     return prepared;
@@ -689,15 +702,29 @@ export default function App() {
       setMessage('指标已保存');
     });
 
-  const validate = () =>
+  const validate = (draftOnly = false) =>
     run(async () => {
-      const prepared = prepareProject();
+      const prepared = draftOnly ? confirmedProject() : prepareProject();
       if (!prepared) return;
-      const { id, draft } = await prepareForExecution(prepared);
-      const report = await api.validateProject(id, draft);
-      setValidation(report);
-      setDockTab('validation');
-      setMessage(report.valid ? '计算图编译通过' : '校验失败');
+      const controller = draftOnly ? new AbortController() : null;
+      draftRequest.current = controller;
+      const snapshot = draftOnly ? { nodeIds: prepared.graph.nodes.map((node) => node.id), revision } : undefined;
+      setValidation(null);
+      try {
+        // The client serializes the confirmed inputs before awaiting the launch token.
+        const { id, draft } = draftOnly
+          ? { id: prepared.id, draft: prepared }
+          : await prepareForExecution(prepared);
+        const report = await api.validateProject(id, draft, controller?.signal);
+        if (controller?.signal.aborted) return;
+        setValidation({ report, draft: snapshot });
+        setDockTab('validation');
+        setMessage(report.valid ? '计算图编译通过' : '校验失败');
+      } catch (error) {
+        if (!controller?.signal.aborted) throw error;
+      } finally {
+        if (draftRequest.current === controller) draftRequest.current = null;
+      }
     });
 
   const runBatch = (previewDraft = false) =>
@@ -805,7 +832,6 @@ export default function App() {
         currentIndex === index ? { ...draft, dataText, error: null } : draft,
       ),
     );
-    setValidation(null);
   };
 
   const importParquetSource = (key: string, input: string, data: string) => {
@@ -1051,6 +1077,7 @@ export default function App() {
     [project, flowNodes, flowEdges, inputs, expanded, selectedNodeId, nodeMeasurements],
   );
   const focusNode = (id: string) => {
+    setWide(false);
     setCollapsed(false);
     if (!picture.some((n) => n.id === id)) setExpanded(true);
     setAuthoring('sql');
@@ -1213,6 +1240,11 @@ export default function App() {
                 <CircleCheck />
                 {authoring === 'python' ? '构建并校验' : '校验'}
               </button>
+              {authoring === 'sql' && (
+                <button className="bare" disabled={buildBlocked} onClick={() => void validate(true)}>
+                  仅校验草稿
+                </button>
+              )}
               {project.runtime.mode === 'batch' && (!isMarketValueExample || persisted) && (
                 <button
                   className="bare"
@@ -1541,7 +1573,10 @@ export default function App() {
               <OutputDock
                 tab={dockTab}
                 select={setDockTab}
-                report={validation}
+                report={checked?.report ?? null}
+                nodeIds={checked?.draft?.nodeIds}
+                outdated={outdated}
+                locate={authoring === 'sql' ? focusNode : undefined}
                 project={project}
                 run={project.runtime.mode === 'batch' ? preview : job}
                 open={(name) => navigate('results', undefined, name)}

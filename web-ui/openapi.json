@@ -212,6 +212,58 @@
         ],
         "type": "string"
       },
+      "CheckpointUsage": {
+        "additionalProperties": false,
+        "description": "Latest quota check of the entire job working directory.",
+        "properties": {
+          "limit_bytes": {
+            "pattern": "^[1-9][0-9]*$",
+            "title": "Limit Bytes",
+            "type": "string"
+          },
+          "sampled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sampled At"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "available",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "used_bytes": {
+            "anyOf": [
+              {
+                "pattern": "^(0|[1-9][0-9]*)$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Used Bytes"
+          }
+        },
+        "required": [
+          "status",
+          "sampled_at",
+          "used_bytes",
+          "limit_bytes"
+        ],
+        "title": "CheckpointUsage",
+        "type": "object"
+      },
       "CodeCheckRequest": {
         "additionalProperties": false,
         "properties": {
@@ -13809,6 +13861,55 @@
           }
         },
         "summary": "Trigger Job Checkpoint"
+      }
+    },
+    "/api/v3/jobs/{job_id}/checkpoint-usage": {
+      "get": {
+        "operationId": "get_checkpoint_usage_api_v3_jobs__job_id__checkpoint_usage_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckpointUsage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpErrorResponse"
+                }
+              }
+            },
+            "description": "Job not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Checkpoint Usage"
       }
     },
     "/api/v3/jobs/{job_id}/events": {
