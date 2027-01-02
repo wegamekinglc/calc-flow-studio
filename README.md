@@ -154,6 +154,13 @@ including the `2026.12.13` core wheel.
 Use `npm ci` to install the generator from the npm lockfile. CI checks the
 snapshots against this toolchain.
 
+CI splits Playwright by spec file across two runners. Each uses one worker
+with its own local servers and temporary project data. The browser gate checks
+both reports against the full test list and requires every case to pass,
+allowing the configured retry. The wheel job verifies the SHA-256 digest of
+the frontend build from the same workflow run before packaging its assets
+and smoke-testing an isolated installation.
+
 ## License
 
 Calc Flow Studio is licensed under Apache-2.0.
